@@ -1,0 +1,819 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------------- icons ----------------
+const ICONS = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h10"/>',
+  newChat: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  shield: '<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6Z"/>',
+  chevron: '<path d="m7 10 5 5 5-5"/>',
+  chevRight: '<path d="m9 6 6 6-6 6"/>',
+  mic: '<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  terminal: '<path d="m5 8 4 4-4 4M12 17h7"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/>',
+  pencil: '<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+  tool: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4Z"/>',
+  brain: '<path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1Z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/>',
+  check: '<path d="m5 12 5 5 9-10"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
+  dot: '<circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  up: '<path d="m6 15 6-6 6 6"/>',
+  fingerprint: '<path d="M12 11v3a8 8 0 0 1-1.5 4.6"/><path d="M8.5 13.5a13 13 0 0 1-1 4"/><path d="M15.5 12v1.5a12 12 0 0 1-.8 4.5"/><path d="M5.2 15.5A14 14 0 0 0 5.5 12a6.5 6.5 0 0 1 11.2-4.5"/><path d="M18.6 10.5c.3.5.4 1 .4 1.5v1.3"/><path d="M8.5 9.2A4 4 0 0 1 16 11"/><path d="M3 9a9.5 9.5 0 0 1 4.5-5"/><path d="M12 2.5a9.5 9.5 0 0 1 8 4.5"/>',
+  spark: '<path d="M12 1.5c.4 0 .7.3.8.7l1 6.3 4.6-4.4a.8.8 0 0 1 1.2 1.1l-3.8 5.2 6.4-.4a.8.8 0 0 1 .2 1.6l-6.2 1.6 5 4a.8.8 0 0 1-.9 1.3l-5.6-3.1.9 6.3a.8.8 0 0 1-1.6.3L12 16l-2 6a.8.8 0 0 1-1.6-.3l.9-6.3-5.6 3.1a.8.8 0 0 1-.9-1.3l5-4-6.2-1.6a.8.8 0 0 1 .2-1.6l6.4.4-3.8-5.2a.8.8 0 0 1 1.2-1.1l4.6 4.4 1-6.3c.1-.4.4-.7.8-.7Z"/>',
+};
+function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "i"); s.innerHTML = ICONS[name] || "";
+  return s;
+}
+function hydrateIcons(root = document) { root.querySelectorAll("[data-icon]").forEach((e) => { if (!e.firstChild) e.append(icon(e.dataset.icon)); }); }
+hydrateIcons();
+
+// ---------------- API ----------------
+// The unlock key lives only in memory: reopening or reloading the app asks for the PIN or fingerprint again.
+let unlockKey = null;
+async function api(path, body) {
+  const headers = unlockKey ? { "x-unlock": unlockKey } : {};
+  const r = await fetch(path, body === undefined ? { credentials: "same-origin", headers } : {
+    method: "POST", credentials: "same-origin", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (r.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/passkey/login")) { if (unlockKey) lockApp(); throw new Error("login required"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  if (data.unlock) unlockKey = data.unlock;
+  return data;
+}
+function showLogin() {
+  $("#login").classList.remove("hidden"); $("#app").classList.add("hidden");
+  stopMic?.();
+}
+function lockApp() {
+  unlockKey = null;
+  if (state.ws) { state.ws.onclose = null; state.ws.close(); state.ws = null; }
+  showLoginScreen();
+}
+function showApp() { $("#login").classList.add("hidden"); $("#app").classList.remove("hidden"); }
+
+// ---------------- state ----------------
+const state = {
+  sessions: [],
+  cur: null,       // {key, sessionId, cwd, title, isNew}
+  ws: null,
+  status: "idle",
+  images: [],
+  streamEl: null,
+  rows: new Map(), // tool_use_id -> row element
+  group: null,     // the tool group that new tool rows join
+  rendered: [],    // uuids of stored items currently drawn
+};
+const BUSY = ["running", "starting", "waiting"];
+
+// ---------------- markdown ----------------
+function md(src) {
+  const blocks = [];
+  src = src.replace(/```([\w+-]*)\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
+    blocks.push(`<pre><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
+    return `\u0000${blocks.length - 1}\u0000`;
+  });
+  const inline = (t) => esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+    .replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "<code>$1</code>");
+  let html = "", list = null, para = [], table = [];
+  const flushPara = () => { if (para.length) { html += `<p dir="auto">${para.map(inline).join("<br>")}</p>`; para = []; } };
+  const flushList = () => { if (list) { html += `</${list}>`; list = null; } };
+  const flushTable = () => {
+    if (!table.length) return;
+    const rows = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
+    html += "<table>" + rows.map((r, i) => "<tr>" + r.replace(/^\s*\||\|\s*$/g, "").split("|").map((c) => `<${i ? "td" : "th"} dir="auto">${inline(c.trim())}</${i ? "td" : "th"}>`).join("") + "</tr>").join("") + "</table>";
+    table = [];
+  };
+  for (const line of src.split("\n")) {
+    let m;
+    if (/^\u0000\d+\u0000$/.test(line.trim())) { flushPara(); flushList(); flushTable(); html += line.trim(); continue; }
+    if (/^\s*\|.*\|\s*$/.test(line)) { flushPara(); flushList(); table.push(line); continue; } else flushTable();
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flushPara(); flushList(); const n = Math.min(m[1].length + 1, 3); html += `<h${n} dir="auto">${inline(m[2])}</h${n}>`; continue; }
+    if ((m = line.match(/^\s*[-*]\s+(.*)/))) { flushPara(); if (list !== "ul") { flushList(); html += '<ul dir="auto">'; list = "ul"; } html += `<li>${inline(m[1])}</li>`; continue; }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { flushPara(); if (list !== "ol") { flushList(); html += '<ol dir="auto">'; list = "ol"; } html += `<li>${inline(m[1])}</li>`; continue; }
+    if (!line.trim()) { flushPara(); flushList(); continue; }
+    flushList(); para.push(line);
+  }
+  flushPara(); flushList(); flushTable();
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
+}
+
+// ---------------- helpers ----------------
+const base = (p) => (p || "").split(/[\\/]/).filter(Boolean).pop() || p || "";
+function timeAgo(ms) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return "now";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 86400) return Math.floor(s / 3600) + "h";
+  if (s < 604800) return Math.floor(s / 86400) + "d";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+const scroller = () => $("#scroller");
+function nearBottom() { const b = scroller(); return b.scrollHeight - b.scrollTop - b.clientHeight < 200; }
+function scrollDown(force) { if (force || nearBottom()) requestAnimationFrame(() => { const b = scroller(); b.scrollTop = b.scrollHeight; }); }
+
+// ---------------- drawer & session list ----------------
+function openDrawer(open) { $("#drawer").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); if (open) loadSessions(); }
+$("#menuBtn").onclick = () => openDrawer(true);
+$("#scrim").onclick = () => openDrawer(false);
+
+async function loadSessions() {
+  try { state.sessions = await api("/api/sessions"); } catch { return; }
+  renderSessions();
+}
+let listTimer;
+function loadSessionsSoon() { clearTimeout(listTimer); listTimer = setTimeout(loadSessions, 400); }
+
+function renderSessions() {
+  const q = $("#search").value.trim().toLowerCase();
+  const list = $("#sessionList");
+  list.innerHTML = "";
+  const items = state.sessions.filter((s) => !q || s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  if (!items.length) { list.append(el("p", "muted", q ? "No matches." : "No sessions yet.")); return; }
+  const groups = new Map();
+  for (const s of items) { if (!groups.has(s.cwd)) groups.set(s.cwd, []); groups.get(s.cwd).push(s); }
+  for (const [cwd, ss] of groups) {
+    const h = el("div", "folder-head"); h.append(icon("folder"), el("span", null, base(cwd))); h.title = cwd;
+    list.append(h);
+    for (const s of ss) {
+      const b = el("button", "s-item" + (state.cur?.sessionId === s.id ? " active" : ""));
+      if (s.live && s.live !== "idle") b.append(el("span", "live " + s.live));
+      const t = el("span", "t", s.title); t.dir = "auto";
+      b.append(t, el("span", "ago", timeAgo(s.lastModified)));
+      b.onclick = () => { openDrawer(false); openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch }); };
+      list.append(b);
+    }
+  }
+}
+$("#search").oninput = renderSessions;
+
+// ---------------- folder picker ----------------
+let pickedDir = null;
+async function openPicker() {
+  $("#picker").classList.remove("hidden");
+  if (!state.sessions.length) await loadSessions();
+  const recent = [...new Set(state.sessions.map((s) => s.cwd).filter(Boolean))].slice(0, 10);
+  const rl = $("#recentFolders"); rl.innerHTML = "";
+  for (const d of recent) rl.append(folderRow(base(d), d, () => chooseFolder(d)));
+  if (!recent.length) rl.append(el("p", "muted", "None yet."));
+  browse("");
+}
+function folderRow(name, sub, onclick, ic = "folder") {
+  const b = el("button", "f-row"); b.append(icon(ic));
+  const t = el("span", "t", name); if (sub) t.append(el("small", null, sub));
+  b.append(t); b.onclick = onclick; return b;
+}
+async function browse(dir) {
+  const r = await api("/api/browse?dir=" + encodeURIComponent(dir));
+  pickedDir = r.dir || null;
+  $("#browsePath").textContent = r.dir || "Choose a drive";
+  $("#useFolderBtn").disabled = !r.dir;
+  const bl = $("#browseList"); bl.innerHTML = "";
+  if (r.parent !== null && r.dir) bl.append(folderRow("..", null, () => browse(r.parent), "up"));
+  for (const e of r.entries) bl.append(folderRow(e.name, null, () => browse(e.path)));
+}
+function chooseFolder(dir) {
+  $("#picker").classList.add("hidden");
+  localStorage.setItem("cr_folder", dir);
+  if (state.cur?.isNew) { state.cur.cwd = dir; updateHeader(); }
+  else newSession(dir);
+}
+$("#pickerClose").onclick = () => $("#picker").classList.add("hidden");
+$("#useFolderBtn").onclick = () => pickedDir && chooseFolder(pickedDir);
+$("#folderChip").onclick = openPicker;
+
+// ---------------- conversation ----------------
+function newSession(cwd) {
+  cwd = cwd || localStorage.getItem("cr_folder") || "";
+  openSession({ key: "new-" + crypto.randomUUID(), sessionId: null, cwd, title: "", isNew: true });
+}
+$("#newBtn").onclick = () => { openDrawer(false); newSession(); };
+$("#newTopBtn").onclick = () => newSession();
+
+function updateHeader() {
+  const c = state.cur;
+  $("#chatTitle").textContent = c?.isNew ? "New session" : (c?.title || "Session");
+  const sub = $("#chatSub"); sub.innerHTML = "";
+  if (c?.cwd) { sub.append(icon("folder"), el("span", null, base(c.cwd))); if (c.branch && c.branch !== "HEAD") sub.append(el("span", null, "· " + c.branch)); }
+  $("#folderChip").classList.toggle("hidden", !c?.isNew);
+  $("#folderLabel").textContent = c?.cwd ? base(c.cwd) : "Choose folder";
+  $("#empty").classList.toggle("hidden", !c?.isNew || $("#messages").childElementCount > 0);
+  $("#input").placeholder = c?.isNew ? "How can I help you today?" : "Reply to Claude";
+}
+
+function resetThread() {
+  $("#messages").innerHTML = "";
+  state.rows = new Map(); state.group = null; state.streamEl = null; state.rendered = [];
+}
+
+async function openSession(s) {
+  state.cur = s;
+  state.images = []; renderAttachments();
+  resetThread();
+  setStatus("idle");
+  updateHeader();
+  localStorage.setItem("cr_last", JSON.stringify({ sessionId: s.sessionId, cwd: s.cwd, title: s.title }));
+  if (s.sessionId) {
+    try { await syncHistory(true); } catch (e) { note("Could not load this session: " + e.message, true); }
+  }
+  wsSend({ t: "watch", key: s.key });
+  scrollDown(true);
+  renderSessions();
+}
+
+// Draw the stored transcript. Appends only what is new when the start matches what is drawn.
+let syncing = null, syncAgain = false;
+async function syncHistory(force) {
+  const s = state.cur;
+  if (!s?.sessionId) return;
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => {
+    const r = await api(`/api/sessions/${s.sessionId}/messages`);
+    if (state.cur !== s) return;
+    const items = r.messages;
+    const drawn = state.rendered;
+    const stillPrefix = drawn.length <= items.length && drawn.every((u, i) => items[i].uuid === u);
+    const stick = nearBottom();
+    if (force || !stillPrefix) {
+      const keepCards = [...$("#messages").querySelectorAll(".card:not(.done)")];
+      resetThread();
+      for (const m of items) renderStored(m);
+      for (const c of keepCards) $("#messages").append(c);
+    } else {
+      if (state.streamEl && items.length > drawn.length) endStream();
+      for (const m of items.slice(drawn.length)) renderStored(m);
+    }
+    state.rendered = items.map((m) => m.uuid);
+    s.version = r.version;
+    updateHeader();
+    if (force || stick) scrollDown(true);
+  })();
+  try { await syncing; } finally {
+    syncing = null;
+    if (syncAgain) { syncAgain = false; syncHistory(); }
+  }
+}
+
+function renderStored(m) {
+  if (m.role === "user") addUser(m.content);
+  else if (m.role === "assistant") addAssistant(m.content);
+  else if (m.role === "tool_results") applyToolResults(m.results);
+}
+
+function note(text, isErr) { $("#messages").append(el("div", "note" + (isErr ? " error" : ""), text)); state.group = null; scrollDown(); }
+
+function cleanUserText(t) {
+  t = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+  const cmd = t.match(/<command-name>([^<]+)<\/command-name>/);
+  if (cmd) return { command: cmd[1] };
+  if (/^<(local-command|command-|task-notification|ide_)/.test(t.trim())) return null;
+  return { text: t.trim() };
+}
+function addUser(content) {
+  const d = el("div", "msg-user"); d.dir = "auto";
+  for (const c of content || []) {
+    if (c.type === "text") {
+      const r = cleanUserText(c.text);
+      if (!r) continue;
+      if (r.command) { note(r.command); continue; }
+      if (r.text === "[Request interrupted by user]" || r.text.startsWith("[Request interrupted")) { note("Interrupted"); continue; }
+      if (r.text) d.append(document.createTextNode(r.text));
+    } else if (c.type === "image") {
+      const t = el("div", "img-tag"); t.append(icon("image"), el("span", null, "Image")); d.prepend(t);
+    }
+  }
+  if (!d.childNodes.length) return;
+  $("#messages").append(d);
+  state.group = null;
+  $("#empty").classList.add("hidden");
+  scrollDown(true);
+}
+
+// ---- tools ----
+const short = (p) => base(String(p || ""));
+function describe(name, input) {
+  input = input || {};
+  const n = name.replace(/^mcp__.+?__/, "");
+  switch (name) {
+    case "Bash": case "PowerShell": return { ic: "terminal", verb: "Ran", arg: input.command, kind: "command" };
+    case "Read": return { ic: "file", verb: "Read", arg: short(input.file_path), kind: "read" };
+    case "Edit": case "MultiEdit": return { ic: "pencil", verb: "Edited", arg: short(input.file_path), kind: "edit" };
+    case "Write": return { ic: "pencil", verb: "Wrote", arg: short(input.file_path), kind: "edit" };
+    case "NotebookEdit": return { ic: "pencil", verb: "Edited", arg: short(input.notebook_path), kind: "edit" };
+    case "Grep": return { ic: "search", verb: "Searched", arg: input.pattern, kind: "search" };
+    case "Glob": return { ic: "search", verb: "Found files", arg: input.pattern, kind: "search" };
+    case "WebFetch": return { ic: "globe", verb: "Fetched", arg: input.url, kind: "web" };
+    case "WebSearch": return { ic: "globe", verb: "Searched the web", arg: input.query, kind: "web" };
+    case "Agent": case "Task": return { ic: "bot", verb: "Agent", arg: input.description, kind: "agent" };
+    case "TodoWrite": return { ic: "list", verb: "Updated tasks", arg: "", kind: "other" };
+    case "Skill": return { ic: "tool", verb: "Skill", arg: input.skill, kind: "other" };
+    case "ToolSearch": return { ic: "search", verb: "Loaded tools", arg: "", kind: "other" };
+  }
+  const first = input.command || input.file_path || input.path || input.url || input.query || input.pattern || input.description || "";
+  return { ic: "tool", verb: n.replace(/_/g, " "), arg: String(first).split("\n")[0], kind: "other" };
+}
+function groupSummary(group) {
+  const counts = {};
+  for (const r of group.querySelectorAll(".row")) counts[r.dataset.kind] = (counts[r.dataset.kind] || 0) + 1;
+  const parts = [];
+  const add = (k, one, many) => { if (counts[k]) parts.push(counts[k] === 1 ? one : many.replace("#", counts[k])); };
+  add("command", "Ran a command", "Ran # commands");
+  add("read", "read a file", "read # files");
+  add("edit", "edited a file", "edited # files");
+  add("search", "searched", "searched # times");
+  add("web", "browsed the web", "browsed # pages");
+  add("agent", "ran an agent", "ran # agents");
+  add("thinking", "thought", "thought");
+  add("other", "used a tool", "used # tools");
+  const s = parts.join(", ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function ensureGroup() {
+  if (state.group && state.group.isConnected && state.group === $("#messages").lastElementChild) return state.group;
+  const g = el("div", "tools");
+  const head = el("button", "tools-head");
+  const chev = icon("chevRight"); chev.classList.add("chev");
+  head.append(chev, el("span", "sum"));
+  head.onclick = () => g.classList.toggle("open");
+  g.append(head, el("div", "tools-body"));
+  $("#messages").append(g);
+  state.group = g;
+  return g;
+}
+function refreshGroup(g) {
+  const n = g.querySelectorAll(".row").length;
+  g.querySelector(".sum").textContent = groupSummary(g);
+  g.querySelector(".tools-head").classList.toggle("hidden", n < 2);
+  if (n < 2) g.classList.add("open"); else if (!g.dataset.touched) g.classList.remove("open");
+}
+function detailFor(name, input) {
+  const wrap = el("div");
+  if ((name === "Edit" || name === "MultiEdit") && input) {
+    const edits = input.edits || [{ old_string: input.old_string, new_string: input.new_string }];
+    for (const e of edits) {
+      const pre = el("pre");
+      for (const l of String(e.old_string ?? "").split("\n")) pre.append(el("span", "diff-del", "- " + l));
+      for (const l of String(e.new_string ?? "").split("\n")) pre.append(el("span", "diff-add", "+ " + l));
+      wrap.append(pre);
+    }
+  } else if (name === "Write" && input) wrap.append(el("pre", null, String(input.content || "").slice(0, 8000)));
+  else if ((name === "Bash" || name === "PowerShell") && input?.command) wrap.append(el("pre", null, input.command));
+  else if (name === "TodoWrite" && input?.todos) wrap.append(el("pre", null, input.todos.map((t) => (t.status === "completed" ? "✓ " : t.status === "in_progress" ? "→ " : "○ ") + t.content).join("\n")));
+  else if (input && Object.keys(input).length) wrap.append(el("pre", null, JSON.stringify(input, null, 2).slice(0, 8000)));
+  return wrap;
+}
+function addToolRow(c) {
+  const g = ensureGroup();
+  const d = describe(c.name, c.input);
+  const row = el("div", "row"); row.dataset.kind = d.kind;
+  const line = el("button", "row-line");
+  const st = el("span", "st wait"); st.append(icon("dot"));
+  line.append(icon(d.ic), el("span", "verb", d.verb));
+  if (d.arg) line.append(el("span", "arg", String(d.arg).split("\n")[0]));
+  line.append(st);
+  const detail = el("div", "row-detail"); detail.append(detailFor(c.name, c.input));
+  line.onclick = () => { row.classList.toggle("open"); g.dataset.touched = "1"; };
+  row.append(line, detail);
+  g.querySelector(".tools-body").append(row);
+  state.rows.set(c.id, row);
+  refreshGroup(g);
+}
+function addThinking(text) {
+  const g = ensureGroup();
+  const row = el("div", "row"); row.dataset.kind = "thinking";
+  const line = el("button", "row-line"); line.append(icon("brain"), el("span", "verb", "Thinking"));
+  const detail = el("div", "row-detail"); detail.append(el("div", "thinking-text", text));
+  line.onclick = () => { row.classList.toggle("open"); g.dataset.touched = "1"; };
+  row.append(line, detail);
+  g.querySelector(".tools-body").append(row);
+  refreshGroup(g);
+}
+function applyToolResults(results) {
+  for (const r of results || []) {
+    const row = state.rows.get(r.tool_use_id);
+    if (!row) continue;
+    const st = row.querySelector(".st");
+    st.className = "st" + (r.is_error ? " err" : "");
+    st.innerHTML = ""; st.append(icon(r.is_error ? "alert" : "check"));
+    if (r.text && !row.querySelector(".out")) { const pre = el("pre", "out", r.text); row.querySelector(".row-detail").append(pre); }
+  }
+}
+function addAssistant(content) {
+  for (const c of content || []) {
+    if (c.type === "text" && c.text.trim()) {
+      const d = el("div", "msg-ai"); d.innerHTML = md(c.text);
+      $("#messages").append(d); state.group = null;
+    } else if (c.type === "tool_use") addToolRow(c);
+    else if (c.type === "thinking" && c.thinking) addThinking(c.thinking);
+  }
+  $("#empty").classList.add("hidden");
+  scrollDown();
+}
+
+// ---- live streaming ----
+function streamDelta(text) {
+  if (!state.streamEl) { state.streamEl = el("div", "msg-ai streaming"); state.streamEl._raw = ""; $("#messages").append(state.streamEl); state.group = null; }
+  state.streamEl._raw += text;
+  state.streamEl.innerHTML = md(state.streamEl._raw);
+  $("#empty").classList.add("hidden");
+  scrollDown();
+}
+function endStream() { if (state.streamEl) { state.streamEl.remove(); state.streamEl = null; } }
+
+function setStatus(s) {
+  state.status = s;
+  const busy = BUSY.includes(s);
+  $("#working").classList.toggle("hidden", !busy);
+  $("#workingText").textContent = s === "waiting" ? "Waiting for you" : "Working…";
+  const btn = $("#sendBtn");
+  btn.classList.toggle("stop", busy && !$("#input").value.trim());
+  btn.innerHTML = ""; btn.append(icon(busy && !$("#input").value.trim() ? "stop" : "arrowUp"));
+}
+
+// ---- permissions & questions ----
+function addPermission(p) {
+  if (document.getElementById("perm-" + p.id)) return;
+  const card = el("div", "card"); card.id = "perm-" + p.id;
+  const title = el("div", "card-title");
+  if (p.question) {
+    title.append(icon("alert"), el("span", null, "Claude has a question"));
+    card.append(title);
+    const answers = {};
+    for (const q of p.input.questions || []) {
+      const qd = el("div", "q");
+      const qt = el("div", "q-text", q.question); qt.dir = "auto"; qd.append(qt);
+      const chosen = new Set();
+      for (const o of q.options || []) {
+        const b = el("button", "opt"); b.dir = "auto"; b.append(document.createTextNode(o.label));
+        if (o.description) b.append(el("small", null, o.description));
+        b.onclick = () => {
+          if (q.multiSelect) { chosen.has(o.label) ? chosen.delete(o.label) : chosen.add(o.label); b.classList.toggle("sel"); }
+          else { chosen.clear(); chosen.add(o.label); qd.querySelectorAll(".opt").forEach((x) => x.classList.remove("sel")); b.classList.add("sel"); }
+          answers[q.question] = [...chosen].join(", ");
+        };
+        qd.append(b);
+      }
+      const other = el("input"); other.type = "text"; other.placeholder = "Something else…"; other.dir = "auto";
+      other.oninput = () => { answers[q.question] = other.value; qd.querySelectorAll(".opt").forEach((x) => x.classList.remove("sel")); chosen.clear(); };
+      qd.append(other); card.append(qd);
+    }
+    const acts = el("div", "card-actions");
+    const ok = el("button", "btn primary", "Submit"); ok.onclick = () => decide(p.id, "allow", answers);
+    const no = el("button", "btn", "Skip"); no.onclick = () => decide(p.id, "deny");
+    acts.append(ok, no); card.append(acts);
+  } else {
+    const d = describe(p.toolName, p.input);
+    title.append(icon(d.ic), el("span", null, `Allow Claude to ${d.verb === "Ran" ? "run this command" : d.verb.toLowerCase() + (d.arg && d.kind !== "command" ? " " + d.arg : "")}?`));
+    card.append(title);
+    if (p.decisionReason) card.append(el("div", "card-reason", p.decisionReason));
+    card.append(detailFor(p.toolName, p.input));
+    const acts = el("div", "card-actions");
+    const mk = (label, cls, decision) => { const b = el("button", "btn " + cls, label); b.onclick = () => decide(p.id, decision); return b; };
+    acts.append(mk("Allow once", "primary", "allow"));
+    if (p.canAlways) acts.append(mk("Always allow", "", "always"));
+    acts.append(mk("Deny", "danger", "deny"));
+    card.append(acts);
+  }
+  $("#messages").append(card);
+  state.group = null;
+  if (navigator.vibrate) navigator.vibrate(60);
+  scrollDown(true);
+}
+function decide(id, decision, answers) { wsSend({ t: "decide", key: state.cur.key, id, decision, answers }); }
+function permissionDone(id, decision) {
+  const c = document.getElementById("perm-" + id);
+  if (!c) return;
+  c.classList.add("done");
+  const t = c.querySelector(".card-title span:last-child");
+  if (t && decision) t.textContent = (decision === "deny" ? "Denied: " : "Allowed: ") + t.textContent.replace(/^Allow Claude to /, "").replace(/\?$/, "");
+}
+
+// ---------------- websocket ----------------
+let wsRetry = 0;
+const outbox = [];
+function connectWs() {
+  if (!unlockKey) return;
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws?u=" + encodeURIComponent(unlockKey));
+  state.ws = ws;
+  ws.onopen = () => {
+    wsRetry = 0;
+    while (outbox.length) ws.send(JSON.stringify(outbox.shift()));
+    if (state.cur) { wsSend({ t: "watch", key: state.cur.key }); syncHistory().catch(() => {}); }
+  };
+  ws.onclose = () => {
+    state.ws = null;
+    setTimeout(async () => { try { await api("/api/me"); connectWs(); } catch {} }, Math.min(800 * 2 ** wsRetry++, 10000));
+  };
+  ws.onmessage = (e) => onWs(JSON.parse(e.data));
+}
+function wsSend(o) {
+  if (state.ws?.readyState === 1) state.ws.send(JSON.stringify(o));
+  else if (o.t !== "watch") outbox.push(o);
+}
+let hiddenAt = 0;
+const LOCK_AFTER_MS = 2 * 60 * 1000;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (unlockKey && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lockApp(); return; }
+  if (state.cur) syncHistory().catch(() => {});
+});
+
+const isCur = (m) => { const c = state.cur; return c && (m.key === c.key || (m.sessionId && m.sessionId === c.sessionId)); };
+
+function onWs(msg) {
+  if (msg.t === "session_changed") {
+    loadSessionsSoon();
+    if (state.cur?.sessionId === msg.sessionId && !BUSY.includes(state.status)) syncHistory().catch(() => {});
+    return;
+  }
+  if (msg.t === "session_started") {
+    loadSessionsSoon();
+    if (state.cur && msg.key === state.cur.key) { state.cur.sessionId = msg.sessionId; state.cur.isNew = false; updateHeader(); }
+    return;
+  }
+  if (msg.t === "snapshot") {
+    if (!state.cur || msg.key !== state.cur.key || !msg.run) return;
+    const r = msg.run;
+    setStatus(r.status);
+    if (r.partial && !state.streamEl) streamDelta(r.partial);
+    for (const p of r.pending) addPermission(p);
+    return;
+  }
+  if (msg.t === "error") { if (!msg.key || isCur(msg)) note(msg.message, true); return; }
+  if (msg.t !== "event") return;
+  const ev = msg.ev;
+  if (ev.type === "status") {
+    const s = state.sessions.find((x) => x.id === msg.sessionId);
+    if (s) { s.live = ev.status === "closed" ? null : ev.status; renderSessions(); }
+  }
+  if (!isCur(msg)) return;
+  switch (ev.type) {
+    case "status": setStatus(ev.status); break;
+    case "user": addUser(ev.content); break;
+    case "delta": streamDelta(ev.text); break;
+    case "assistant": if (!ev.sub) { endStream(); addAssistant(ev.content); } break;
+    case "tool_results": if (!ev.sub) applyToolResults(ev.results); break;
+    case "permission": addPermission(ev); break;
+    case "permission_done": permissionDone(ev.id, ev.decision); break;
+    case "result":
+      endStream();
+      if (ev.isError && ev.text) note(ev.text, true);
+      // Redraw from the saved transcript so the view matches the desktop app exactly.
+      setTimeout(() => syncHistory(true).catch(() => {}), 400);
+      break;
+    case "note": if (ev.text) note(ev.text); break;
+    case "error": note(ev.message, true); break;
+  }
+}
+
+// ---------------- composer ----------------
+const input = $("#input");
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, window.innerHeight * 0.38) + "px"; setStatus(state.status); }
+input.addEventListener("input", autosize);
+input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); sendMsg(); } });
+
+function sendMsg() {
+  const c = state.cur;
+  const text = input.value.trim();
+  if (BUSY.includes(state.status) && !text && !state.images.length) { wsSend({ t: "interrupt", key: c.key }); return; }
+  if (!text && !state.images.length) return;
+  if (!c.cwd) { openPicker(); return; }
+  stopMic();
+  wsSend({ t: "send", key: c.key, isNew: !!c.isNew, cwd: c.cwd, text, images: state.images.map(({ media_type, data }) => ({ media_type, data })), mode: $("#modeSel").value, model: $("#modelSel").value });
+  if (c.isNew && text) { c.title = text.slice(0, 60); }
+  input.value = ""; state.images = []; renderAttachments(); autosize();
+  setStatus("running");
+}
+$("#sendBtn").onclick = sendMsg;
+
+const modeNames = { auto: "Auto", default: "Ask first", acceptEdits: "Accept edits", plan: "Plan" };
+function syncChips() {
+  $("#modeLabel").textContent = modeNames[$("#modeSel").value] || $("#modeSel").value;
+  $("#modelLabel").textContent = $("#modelSel").selectedOptions[0]?.textContent || "Default";
+}
+$("#modeSel").value = localStorage.getItem("cr_mode") || "auto";
+$("#modelSel").value = localStorage.getItem("cr_model") || "";
+syncChips();
+$("#modeSel").onchange = () => { localStorage.setItem("cr_mode", $("#modeSel").value); syncChips(); if (state.cur) wsSend({ t: "mode", key: state.cur.key, mode: $("#modeSel").value }); };
+$("#modelSel").onchange = () => { localStorage.setItem("cr_model", $("#modelSel").value); syncChips(); if (state.cur) wsSend({ t: "model", key: state.cur.key, model: $("#modelSel").value }); };
+
+// images
+$("#imgBtn").onclick = () => $("#imgInput").click();
+$("#imgInput").onchange = async (e) => {
+  for (const f of [...e.target.files].slice(0, 6 - state.images.length)) state.images.push(await shrink(f));
+  e.target.value = ""; renderAttachments(); setStatus(state.status);
+};
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1568 / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      const url = cv.toDataURL("image/jpeg", 0.85);
+      URL.revokeObjectURL(img.src);
+      resolve({ media_type: "image/jpeg", data: url.split(",")[1], url });
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+function renderAttachments() {
+  const a = $("#attachments"); a.innerHTML = "";
+  state.images.forEach((im, i) => {
+    const t = el("div", "thumb"); const img = el("img"); img.src = im.url;
+    const x = el("button"); x.append(icon("x")); x.onclick = () => { state.images.splice(i, 1); renderAttachments(); };
+    t.append(img, x); a.append(t);
+  });
+}
+
+// voice typing (browser speech recognition; needs https)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recBase = "";
+let lang = localStorage.getItem("cr_lang") || "ar-EG";
+const setLangBtn = () => ($("#langBtn").textContent = lang === "ar-EG" ? "ع" : "EN");
+setLangBtn();
+$("#langBtn").onclick = () => { lang = lang === "ar-EG" ? "en-US" : "ar-EG"; localStorage.setItem("cr_lang", lang); setLangBtn(); if (rec) { stopMic(); startMic(); } };
+function startMic() {
+  if (!SR) { alert(location.protocol !== "https:" ? "Voice needs the https link." : "This browser has no speech recognition. Use Chrome."); return; }
+  rec = new SR(); rec.lang = lang; rec.continuous = true; rec.interimResults = true;
+  recBase = input.value ? input.value.replace(/\s*$/, " ") : "";
+  rec.onresult = (e) => {
+    let fin = "", interim = "";
+    for (let i = 0; i < e.results.length; i++) (e.results[i].isFinal ? (fin += e.results[i][0].transcript) : (interim += e.results[i][0].transcript));
+    input.value = recBase + fin + interim; autosize();
+  };
+  rec.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") note("Voice: " + e.error, true); };
+  rec.onend = () => { $("#micBtn").classList.remove("rec"); rec = null; };
+  rec.start();
+  $("#micBtn").classList.add("rec");
+}
+function stopMic() { if (rec) { rec.stop(); rec = null; $("#micBtn").classList.remove("rec"); } }
+$("#micBtn").onclick = () => (rec ? stopMic() : startMic());
+
+// rename by tapping the title
+$("#chatTitle").onclick = async () => {
+  const c = state.cur; if (!c?.sessionId) return;
+  const t = prompt("Rename session", c.title); if (!t) return;
+  await api(`/api/sessions/${c.sessionId}/rename`, { title: t });
+  c.title = t; updateHeader(); loadSessionsSoon();
+};
+
+// ---------------- settings ----------------
+$("#settingsBtn").onclick = async () => {
+  openDrawer(false);
+  const me = await api("/api/me");
+  $("#hideScratch").checked = me.hideScratch;
+  $("#settingsMsg").textContent = "";
+  renderSecurity(me);
+  $("#settings").classList.remove("hidden");
+};
+$("#settingsClose").onclick = () => $("#settings").classList.add("hidden");
+$("#hideScratch").onchange = async () => { await api("/api/settings", { hideScratch: $("#hideScratch").checked }); loadSessions(); };
+$("#savePw").onclick = async () => {
+  try {
+    await api("/api/settings", { currentPassword: $("#curPw").value, newPassword: $("#newPw").value });
+    $("#settingsMsg").textContent = "Password changed. Other devices were signed out.";
+    $("#curPw").value = $("#newPw").value = "";
+  } catch (e) { $("#settingsMsg").textContent = e.message; }
+};
+$("#logoutBtn").onclick = async () => { await api("/api/logout", {}); location.reload(); };
+
+// ---------------- fingerprint (passkeys) & PIN ----------------
+const toBuf = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
+const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const canPasskey = () => !!window.PublicKeyCredential && window.isSecureContext;
+
+async function setupFingerprint() {
+  if (!canPasskey()) throw new Error("Fingerprint needs the https link on your phone.");
+  const o = await api("/api/passkey/register-options", {});
+  const cred = await navigator.credentials.create({ publicKey: {
+    ...o, challenge: toBuf(o.challenge), user: { ...o.user, id: toBuf(o.user.id) },
+    excludeCredentials: o.excludeCredentials.map((id) => ({ type: "public-key", id: toBuf(id) })),
+  } });
+  const r = cred.response;
+  const pub = r.getPublicKey?.();
+  if (!pub) throw new Error("This browser can't set up fingerprint sign-in. Use Chrome.");
+  await api("/api/passkey/register", {
+    id: cred.id, clientDataJSON: toB64(r.clientDataJSON), authenticatorData: toB64(r.getAuthenticatorData()),
+    publicKey: toB64(pub), publicKeyAlgorithm: r.getPublicKeyAlgorithm?.(),
+  });
+}
+async function unlockWithFingerprint() {
+  $("#loginErr").textContent = "";
+  try {
+    const o = await api("/api/passkey/login-options", {});
+    const cred = await navigator.credentials.get({ publicKey: {
+      challenge: toBuf(o.challenge), rpId: o.rpId, userVerification: "required", timeout: 60000,
+      allowCredentials: o.allowCredentials.map((id) => ({ type: "public-key", id: toBuf(id) })),
+    } });
+    const r = cred.response;
+    await api("/api/passkey/login", { id: cred.id, clientDataJSON: toB64(r.clientDataJSON), authenticatorData: toB64(r.authenticatorData), signature: toB64(r.signature) });
+    boot();
+  } catch (err) {
+    $("#loginErr").textContent = err.name === "NotAllowedError" ? "Cancelled. Tap to try again." : err.message;
+  }
+}
+$("#fpBtn").onclick = unlockWithFingerprint;
+
+// Show the quickest way in: fingerprint, then PIN, then password.
+let loginMethods = { passkey: false, pin: false };
+function setLoginMode(mode) {
+  $("#fpBtn").classList.toggle("hidden", mode !== "fp");
+  $("#pinForm").classList.toggle("hidden", mode !== "fp" && mode !== "pin" || !loginMethods.pin);
+  $("#loginForm").classList.toggle("hidden", mode !== "password");
+  $("#otherWay").classList.toggle("hidden", mode === "password");
+  if (mode === "pin") setTimeout(() => $("#pin").focus(), 50);
+}
+$("#otherWay").onclick = () => setLoginMode("password");
+async function showLoginScreen() {
+  showLogin();
+  try { loginMethods = await api("/api/login-methods"); } catch {}
+  $("#loginErr").textContent = "";
+  $("#lockHint").textContent = loginMethods.device
+    ? (loginMethods.passkey || loginMethods.pin ? "Locked. Unlock to continue." : "Locked. Set up a PIN or fingerprint in Settings for quicker unlock.")
+    : "Your private line to Claude Code.";
+  const fp = loginMethods.passkey && canPasskey();
+  setLoginMode(fp ? "fp" : loginMethods.pin ? "pin" : "password");
+  if (fp) unlockWithFingerprint();
+}
+
+// Unlock as soon as the last digit is typed, no Enter needed.
+$("#pin").addEventListener("input", () => {
+  const v = $("#pin").value.replace(/\D/g, "");
+  $("#pin").value = v;
+  if (loginMethods.pinLength && v.length === loginMethods.pinLength) $("#pinForm").requestSubmit();
+});
+let pinBusy = false;
+$("#pinForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("#loginErr").textContent = "";
+  if (pinBusy) return;
+  pinBusy = true;
+  try { await api("/api/login", { pin: $("#pin").value }); $("#pin").value = ""; boot(); }
+  catch (err) { $("#loginErr").textContent = err.message; $("#pin").value = ""; if (navigator.vibrate) navigator.vibrate([40, 60, 40]); }
+  finally { pinBusy = false; }
+};
+
+// settings: fingerprint & PIN
+function renderSecurity(me) {
+  $("#fpStatus").textContent = me.passkeys ? "On for this phone" : canPasskey() ? "Not set up" : "Open the https link on your phone";
+  $("#fpSetup").classList.toggle("hidden", !!me.passkeys);
+  $("#fpSetup").disabled = !canPasskey();
+  $("#fpRemove").classList.toggle("hidden", !me.passkeys);
+  $("#removePin").classList.toggle("hidden", !me.pin);
+  $("#newPin").placeholder = me.pin ? "New PIN (6–10 digits)" : "6–10 digits";
+}
+$("#fpSetup").onclick = async () => {
+  try { await setupFingerprint(); $("#settingsMsg").textContent = "Fingerprint is on. Next time just touch the sensor."; }
+  catch (e) { $("#settingsMsg").textContent = e.name === "NotAllowedError" ? "Cancelled." : e.message; }
+  renderSecurity(await api("/api/me"));
+};
+$("#fpRemove").onclick = async () => { await api("/api/passkey/remove", {}); renderSecurity(await api("/api/me")); $("#settingsMsg").textContent = "Fingerprint sign-in removed."; };
+$("#savePin").onclick = async () => {
+  try { await api("/api/pin", { pin: $("#newPin").value }); $("#newPin").value = ""; $("#settingsMsg").textContent = "PIN saved."; }
+  catch (e) { $("#settingsMsg").textContent = e.message; }
+  renderSecurity(await api("/api/me"));
+};
+$("#removePin").onclick = async () => { await api("/api/pin", { pin: null }); renderSecurity(await api("/api/me")); $("#settingsMsg").textContent = "PIN removed."; };
+
+// ---------------- sign in & start ----------------
+$("#loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("#loginErr").textContent = "";
+  try { await api("/api/login", { password: $("#pw").value }); $("#pw").value = ""; boot(); }
+  catch (err) { $("#loginErr").textContent = err.message; }
+};
+
+async function boot() {
+  try { await api("/api/me"); } catch { showLoginScreen(); return; }
+  showApp();
+  wsRetry = 0;
+  if (!state.ws) connectWs();
+  await loadSessions();
+  // Reopen the last session, like the Claude app does.
+  let last = null; try { last = JSON.parse(localStorage.getItem("cr_last")); } catch {}
+  const s = last?.sessionId && state.sessions.find((x) => x.id === last.sessionId);
+  if (s) openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch });
+  else newSession();
+}
+boot();

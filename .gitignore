@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Local data: password hash, PIN hash, fingerprint keys, sign-in tokens, logs.
+# Never commit this folder.
+data/
+PASSWORD.txt
+*.log
+
+# Environment and editor files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

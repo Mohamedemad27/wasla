@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#262624" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<title>Wasla</title>
+</head>
+<body>
+
+<!-- Sign in -->
+<section id="login" class="login hidden">
+  <div class="login-box">
+    <img class="logo-img" src="/icon.svg" alt="">
+    <h1>Wasla</h1>
+    <p class="byline">by Mohamed Emad</p>
+    <p id="lockHint" class="muted">Your private line to Claude Code.</p>
+    <button id="fpBtn" class="fp-btn hidden" type="button"><span data-icon="fingerprint"></span><span>Unlock with fingerprint</span></button>
+    <form id="pinForm" class="hidden">
+      <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="PIN" autocomplete="off" class="pin-input">
+      <button class="btn primary" type="submit">Unlock</button>
+    </form>
+    <form id="loginForm">
+      <input id="pw" type="password" placeholder="Password" autocomplete="current-password" required>
+      <button class="btn primary" type="submit">Continue</button>
+    </form>
+    <button id="otherWay" class="link-btn hidden" type="button">Use password instead</button>
+    <p id="loginErr" class="err"></p>
+  </div>
+</section>
+
+<div id="app" class="app hidden">
+  <!-- Sessions drawer -->
+  <aside id="drawer" class="drawer">
+    <div class="drawer-head">
+      <span class="brand"><img class="logo-sm" src="/icon.svg" alt="">Wasla</span>
+      <span class="byline">by Mohamed Emad</span>
+    </div>
+    <button id="newBtn" class="drawer-new"><span data-icon="newChat"></span>New session</button>
+    <div class="drawer-search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search"></div>
+    <div class="drawer-label">Recents</div>
+    <nav id="sessionList" class="session-list"></nav>
+    <div class="drawer-foot">
+      <button id="settingsBtn" class="drawer-foot-btn"><span data-icon="settings"></span>Settings</button>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim"></div>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon-btn" id="menuBtn" aria-label="Sessions"><span data-icon="menu"></span></button>
+      <div class="top-mid">
+        <div id="chatTitle" class="top-title" dir="auto"></div>
+        <div id="chatSub" class="top-sub"></div>
+      </div>
+      <button class="icon-btn" id="newTopBtn" aria-label="New session"><span data-icon="newChat"></span></button>
+    </header>
+
+    <div id="scroller" class="scroller">
+      <div id="empty" class="empty">
+        <span class="spark big" data-icon="spark"></span>
+        <h2>What should we build?</h2>
+        <p class="muted">Pick a folder below, then tell Claude what to do.</p>
+      </div>
+      <div id="messages" class="messages"></div>
+      <div id="working" class="working hidden"><span class="spark spin" data-icon="spark"></span><span id="workingText">Working…</span></div>
+    </div>
+
+    <footer class="composer-wrap">
+      <div id="attachments" class="attachments"></div>
+      <div class="composer">
+        <textarea id="input" rows="1" dir="auto" placeholder="Reply to Claude"></textarea>
+        <div class="composer-row">
+          <button class="c-btn" id="imgBtn" aria-label="Add image"><span data-icon="plus"></span></button>
+          <input id="imgInput" type="file" accept="image/*" multiple hidden>
+          <button class="chip" id="folderChip"><span data-icon="folder"></span><span id="folderLabel">Choose folder</span></button>
+          <label class="chip select-chip"><span data-icon="shield"></span><span id="modeLabel">Auto</span>
+            <select id="modeSel" aria-label="Permission mode">
+              <option value="auto">Auto</option>
+              <option value="default">Ask before every action</option>
+              <option value="acceptEdits">Auto-accept edits</option>
+              <option value="plan">Plan mode</option>
+            </select>
+          </label>
+          <span class="grow"></span>
+          <label class="chip select-chip plain"><span id="modelLabel">Default</span><span data-icon="chevron"></span>
+            <select id="modelSel" aria-label="Model">
+              <option value="">Default</option>
+              <option value="opus">Opus</option>
+              <option value="sonnet">Sonnet</option>
+              <option value="haiku">Haiku</option>
+            </select>
+          </label>
+          <button class="c-btn" id="langBtn" aria-label="Voice language">ع</button>
+          <button class="c-btn" id="micBtn" aria-label="Voice"><span data-icon="mic"></span></button>
+          <button class="send" id="sendBtn" aria-label="Send"><span data-icon="arrowUp"></span></button>
+        </div>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<!-- Folder picker -->
+<div id="picker" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head"><b>Where should Claude work?</b><button class="icon-btn" id="pickerClose"><span data-icon="x"></span></button></div>
+    <div class="sheet-label">Recent folders</div>
+    <div id="recentFolders" class="rows"></div>
+    <div class="sheet-label">Browse</div>
+    <div id="browsePath" class="browse-path"></div>
+    <div id="browseList" class="rows scroll"></div>
+    <button id="useFolderBtn" class="btn primary wide" disabled>Use this folder</button>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head"><b>Settings</b><button class="icon-btn" id="settingsClose"><span data-icon="x"></span></button></div>
+    <label class="check"><input type="checkbox" id="hideScratch"> Hide Claude app scratch sessions</label>
+    <div class="sheet-label">Fingerprint</div>
+    <div class="set-row"><span id="fpStatus" class="muted">Not set up</span><button id="fpSetup" class="btn">Set up</button><button id="fpRemove" class="btn danger hidden">Remove</button></div>
+    <div class="sheet-label">PIN</div>
+    <div class="set-row"><input id="newPin" type="password" inputmode="numeric" pattern="[0-9]*" placeholder="6–10 digits" autocomplete="off"><button id="savePin" class="btn">Save</button><button id="removePin" class="btn danger hidden">Remove</button></div>
+    <div class="sheet-label">Change password</div>
+    <input id="curPw" type="password" placeholder="Current password" autocomplete="current-password">
+    <input id="newPw" type="password" placeholder="New password (8+ characters)" autocomplete="new-password">
+    <button id="savePw" class="btn">Save password</button>
+    <p id="settingsMsg" class="muted"></p>
+    <button id="logoutBtn" class="btn danger wide">Sign out</button>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});</script>
+</body>
+</html>
