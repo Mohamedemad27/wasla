@@ -17,11 +17,20 @@ It does not use the Claude account's Remote Control. Nothing goes through a shar
 your own machine, and only devices on **your own private Tailscale network** can reach it, behind a
 fingerprint, PIN or password lock.
 
+<p align="center">
+  <img src="docs/screenshots/chat.jpg" width="230" alt="A session: tool calls folded into one line, then Claude's reply">
+  &nbsp;
+  <img src="docs/screenshots/approval.jpg" width="230" alt="Approval card: Allow once, Always allow, Deny">
+  &nbsp;
+  <img src="docs/screenshots/diff-light.jpg" width="230" alt="Light theme with an expanded edit showing the diff">
+</p>
+
 > Wasla is an independent project. It is not made by, affiliated with, or endorsed by Anthropic.
 > It uses the official [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) to run Claude Code.
 
 ## Contents
 
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Requirements](#requirements)
@@ -32,6 +41,20 @@ fingerprint, PIN or password lock.
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
 - [Project layout](#project-layout)
+
+## Screenshots
+
+| Lock screen | Sessions | New session |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/lock.jpg" width="220" alt="Lock screen with PIN"> | <img src="docs/screenshots/sessions.jpg" width="220" alt="Sessions grouped by project folder"> | <img src="docs/screenshots/new-session.jpg" width="220" alt="New session screen with folder picker"> |
+| Unlock with fingerprint or a PIN, every time it opens. | Every Claude Code session, grouped by folder. | Pick a folder, then tell Claude what to do. |
+
+| Conversation | Approvals | Diffs, light theme |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/chat.jpg" width="220" alt="Conversation"> | <img src="docs/screenshots/approval.jpg" width="220" alt="Approval card"> | <img src="docs/screenshots/diff-light.jpg" width="220" alt="Diff in light theme"> |
+| Tool calls fold into one line; replies stream in. | Allow once, Always allow or Deny. | Tap any step to see the command, output or diff. |
+
+*Screenshots use made-up demo projects.*
 
 ## Features
 
@@ -210,6 +233,7 @@ Environment variables, all optional:
 | `CR_PORT` | `8787` | Port the server listens on. |
 | `CR_HOST` | `127.0.0.1` | Address to bind. Keep it on `127.0.0.1` unless you know why. |
 | `CR_DATA` | `./data` | Folder for config, tokens and the first-run password file. |
+| `CR_ROOT` | *(none)* | Limit Wasla to one folder: only sessions and new sessions inside it, and the folder browser starts there. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where Claude Code keeps its sessions, if you changed it. |
 
 Example: `CR_PORT=9000 npm start`, then `tailscale serve --bg 9000`.
@@ -255,8 +279,13 @@ public/sw.js          Service worker (makes the app installable; caches nothing)
 public/manifest.webmanifest, public/icon*.png|svg   Install metadata and icons
 make-icons.mjs        Renders the PNG icons from the SVG sources
 start-hidden.vbs      Windows: start the server with no console window
+docs/screenshots/     Images used in this README
 data/                 Created at runtime: config, tokens, logs (git-ignored)
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Mohamed Emad
 
 ---
 

@@ -482,7 +482,13 @@ function addPermission(p) {
     acts.append(ok, no); card.append(acts);
   } else {
     const d = describe(p.toolName, p.input);
-    title.append(icon(d.ic), el("span", null, `Allow Claude to ${d.verb === "Ran" ? "run this command" : d.verb.toLowerCase() + (d.arg && d.kind !== "command" ? " " + d.arg : "")}?`));
+    const arg = d.arg ? " " + String(d.arg).split("\n")[0] : "";
+    const ask = {
+      command: "run this command", read: "read" + arg, edit: (p.toolName === "Write" ? "create" : "edit") + arg,
+      search: "search" + arg, web: (p.toolName === "WebSearch" ? "search the web for" : "fetch") + arg,
+      agent: "start an agent", other: "use " + d.verb,
+    }[d.kind];
+    title.append(icon(d.ic), el("span", null, `Allow Claude to ${ask}?`));
     card.append(title);
     if (p.decisionReason) card.append(el("div", "card-reason", p.decisionReason));
     card.append(detailFor(p.toolName, p.input));

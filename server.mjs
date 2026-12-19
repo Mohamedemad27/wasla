@@ -353,12 +353,20 @@ setInterval(() => {
 }, 60 * 1000).unref();
 
 // ---------- sessions API ----------
+// Optional CR_ROOT: limit Wasla to sessions and folders inside one directory.
+const ROOT_LIMIT = process.env.CR_ROOT ? path.resolve(process.env.CR_ROOT) : null;
+const insideRoot = (p) => {
+  if (!ROOT_LIMIT) return true;
+  if (!p) return false;
+  const rel = path.relative(ROOT_LIMIT.toLowerCase(), path.resolve(p).toLowerCase());
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
 const isScratch = (cwd) => /AppData[\\/]+Roaming[\\/]+Claude[\\/]+scratch|AppData[\\/]+Local[\\/]+Temp/i.test(cwd || "");
 
 async function apiSessions() {
   const all = await listSessions({ limit: 300 });
   return all
-    .filter((s) => !s.archived && !(config.hideScratch && isScratch(s.cwd)))
+    .filter((s) => !s.archived && insideRoot(s.cwd) && !(config.hideScratch && isScratch(s.cwd)))
     .map((s) => ({
       id: s.sessionId,
       title: s.customTitle || s.summary || s.firstPrompt || "(untitled)",
@@ -394,6 +402,7 @@ async function apiMessages(id) {
 }
 
 async function apiBrowse(dir) {
+  if (ROOT_LIMIT && (!dir || !insideRoot(dir))) dir = ROOT_LIMIT;
   if (!dir) {
     // Drives on Windows, plus the home folder.
     const drives = [];
@@ -406,7 +415,7 @@ async function apiBrowse(dir) {
     .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !["node_modules", "$RECYCLE.BIN", "System Volume Information"].includes(d.name))
     .map((d) => ({ name: d.name, path: path.join(abs, d.name) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const parent = path.dirname(abs) === abs ? "" : path.dirname(abs);
+  const parent = path.dirname(abs) === abs || (ROOT_LIMIT && abs.toLowerCase() === ROOT_LIMIT.toLowerCase()) ? (ROOT_LIMIT ? null : "") : path.dirname(abs);
   return { dir: abs, parent, entries };
 }
 
@@ -662,7 +671,7 @@ function onClientMessage(ws, msg) {
     case "send": {
       let r = runs.get(msg.key);
       if (!r || r.status === "closed") {
-        const cwd = msg.cwd && fs.existsSync(msg.cwd) ? msg.cwd : null;
+        const cwd = msg.cwd && fs.existsSync(msg.cwd) && insideRoot(msg.cwd) ? msg.cwd : null;
         if (!cwd) return reply({ t: "error", key: msg.key, message: "Folder not found: " + msg.cwd });
         const isExisting = /^[0-9a-f-]{36}$/.test(msg.key) && !msg.isNew;
         r = new Run({ key: msg.key, sessionId: isExisting ? msg.key : null, cwd, model: msg.model, mode: msg.mode });
