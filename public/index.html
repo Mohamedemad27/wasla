@@ -44,7 +44,6 @@
     </div>
     <button id="newBtn" class="drawer-new"><span data-icon="newChat"></span>New session</button>
     <div class="drawer-search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search"></div>
-    <div class="drawer-label">Recents</div>
     <nav id="sessionList" class="session-list"></nav>
     <div class="drawer-foot">
       <button id="settingsBtn" class="drawer-foot-btn"><span data-icon="settings"></span>Settings</button>
@@ -123,7 +122,9 @@
 <div id="settings" class="sheet hidden">
   <div class="sheet-card">
     <div class="sheet-head"><b>Settings</b><button class="icon-btn" id="settingsClose"><span data-icon="x"></span></button></div>
-    <label class="check"><input type="checkbox" id="hideScratch"> Hide Claude app scratch sessions</label>
+    <label class="check" id="hideScratchRow"><input type="checkbox" id="hideScratch"> Hide Claude app scratch sessions</label>
+    <div class="sheet-label">Notifications</div>
+    <div class="set-row"><span id="pushStatus" class="muted">Off</span><button id="pushTest" class="btn hidden">Test</button><button id="pushOn" class="btn">Turn on</button><button id="pushOff" class="btn danger hidden">Turn off</button></div>
     <div class="sheet-label">Fingerprint</div>
     <div class="set-row"><span id="fpStatus" class="muted">Not set up</span><button id="fpSetup" class="btn">Set up</button><button id="fpRemove" class="btn danger hidden">Remove</button></div>
     <div class="sheet-label">PIN</div>

@@ -271,6 +271,8 @@ Fingerprint and PIN must then be set up again.
 ## Project layout
 
 ```
+push.mjs              Phone notifications (Web Push)
+sidebar.mjs           Reads the Claude desktop app's sidebar (sections, projects, order, chats), read-only
 server.mjs            HTTP + WebSocket server, Claude Agent SDK runs, auth, live file watching
 public/index.html     App shell
 public/app.js         Client: sessions, chat, streaming, approvals, voice, images, lock screen

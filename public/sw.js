@@ -2,6 +2,23 @@
 // loads the latest version from your PC, and nothing private is stored on the phone.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("push", (e) => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(m.title || "Wasla", {
+    body: m.body || "", tag: m.id || "wasla", renotify: true, icon: "/icon-192.png", data: { id: m.id || "" },
+  }));
+});
+// Tapping a notification opens that chat (after unlocking, if Wasla is locked).
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const id = e.notification.data?.id || "";
+  e.waitUntil((async () => {
+    const [win] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!win) return self.clients.openWindow(id ? "/?open=" + encodeURIComponent(id) : "/");
+    win.postMessage({ open: id });
+    return win.focus();
+  })());
+});
 self.addEventListener("fetch", (e) => {
   if (e.request.mode !== "navigate") return;
   e.respondWith(fetch(e.request).catch(() => new Response(

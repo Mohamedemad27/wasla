@@ -15,6 +15,8 @@ import {
   renameSession,
   getSessionInfo,
 } from "@anthropic-ai/claude-agent-sdk";
+import { findAppDir, readSidebar, watchSidebar } from "./sidebar.mjs";
+import { createPush } from "./push.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, "public");
@@ -59,11 +61,13 @@ try {
 const saveTokens = () => fs.writeFileSync(TOKENS_FILE, JSON.stringify(Object.fromEntries(tokens)));
 const TOKEN_TTL = 30 * 24 * 3600 * 1000;
 
+const push = createPush(DATA, (device) => (tokens.get(device) || 0) >= Date.now());
+
 function getCookie(req, name) {
   const c = req.headers.cookie || "";
   for (const part of c.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
+    if (k === name) { try { return decodeURIComponent(v.join("=")); } catch { return null; } }
   }
   return null;
 }
@@ -82,8 +86,10 @@ function newUnlock(deviceToken) {
   unlocks.set(u, { device: deviceToken, last: Date.now() });
   return u;
 }
+// null for request targets that are not a valid URL (such as "//"), which would otherwise crash the server.
+const urlOf = (req) => { try { return new URL(req.url, "http://x"); } catch { return null; } };
 function unlockKeyOf(req) {
-  return req.headers["x-unlock"] || new URL(req.url, "http://x").searchParams.get("u");
+  return req.headers["x-unlock"] || urlOf(req)?.searchParams.get("u");
 }
 function isAuthed(req) {
   if (!hasDevice(req)) return false;
@@ -200,6 +206,7 @@ class Run {
     if (m.type === "system" && m.subtype === "init") {
       if (!this.sessionId || this.sessionId !== m.session_id) {
         const old = this.sessionId;
+        if (!old) noteStarted(m.session_id);
         this.sessionId = m.session_id;
         runs.set(m.session_id, this);
         broadcast({ t: "session_started", key: this.key, sessionId: m.session_id, previous: old, cwd: this.cwd });
@@ -240,6 +247,8 @@ class Run {
         durationMs: m.duration_ms,
       });
       this.setStatus("idle");
+      if (!this.stopped) notify(this.sessionId, m.is_error ? "Stopped with an error" : "Finished");
+      this.stopped = false;
       return;
     }
     if (m.type === "system" && m.subtype === "status" && m.status === "compacting") {
@@ -255,6 +264,7 @@ class Run {
     return new Promise((resolve) => {
       this.pending.set(id, { resolve, payload, input, suggestions });
       this.setStatus("waiting");
+      notify(this.sessionId, isQuestion ? "Has a question for you" : "Needs your approval");
       this.emit({ type: "permission", ...payload });
       signal?.addEventListener("abort", () => {
         if (this.pending.delete(id)) {
@@ -288,10 +298,12 @@ class Run {
     if (text) content.push({ type: "text", text });
     this.inbox.push({ type: "user", parent_tool_use_id: null, message: { role: "user", content } });
     this.lastActive = Date.now();
+    this.stopped = false;
     this.setStatus("running");
     this.emit({ type: "user", content: content.map((c) => (c.type === "image" ? { type: "image" } : c)) });
   }
   async interrupt() {
+    if (["running", "starting", "waiting"].includes(this.status)) this.stopped = true; // you stopped it: no need to notify
     try { await this.q.interrupt(); } catch {}
   }
   async setMode(mode) {
@@ -361,7 +373,7 @@ const insideRoot = (p) => {
   const rel = path.relative(ROOT_LIMIT.toLowerCase(), path.resolve(p).toLowerCase());
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 };
-const isScratch = (cwd) => /AppData[\\/]+Roaming[\\/]+Claude[\\/]+scratch|AppData[\\/]+Local[\\/]+Temp/i.test(cwd || "");
+const isScratch = (cwd) => /AppData[\\/]+Roaming[\\/]+Claude[\\/]+scratch|AppData[\\/]+Local[\\/]+Temp|[\\/]scratch-workspaces[\\/]/i.test(cwd || "");
 
 async function apiSessions() {
   const all = await listSessions({ limit: 300 });
@@ -375,6 +387,66 @@ async function apiSessions() {
       branch: s.gitBranch,
       live: runs.has(s.sessionId) ? runs.get(s.sessionId).status : null,
     }));
+}
+
+// Sessions started from Wasla are not in the desktop app's sidebar, so remember them to list them separately.
+const STARTED_FILE = path.join(DATA, "started.json");
+let started = [];
+try { started = JSON.parse(fs.readFileSync(STARTED_FILE, "utf8")); } catch {}
+function noteStarted(id) {
+  started = [...started.filter((x) => x !== id), id].slice(-300);
+  fs.writeFileSync(STARTED_FILE, JSON.stringify(started));
+}
+
+const APP_DIR = findAppDir();
+let working = null; // desktop chats: id -> was it working at the last check
+if (APP_DIR) {
+  watchSidebar(APP_DIR, () => { broadcast({ t: "sidebar_changed" }); checkTurns(); });
+  setInterval(checkTurns, 20000).unref(); // in case a file change was missed
+  checkTurns();
+}
+
+// ---------- phone notifications ----------
+async function notify(id, body) {
+  try {
+    // Not for the chat that is open on screen right now.
+    if (!id || [...clients].some((ws) => ws.readyState === 1 && ws.viewing === id)) return;
+    let title = null;
+    try { title = readSidebar(APP_DIR)?.sessions.find((s) => s.id === id)?.title; } catch {}
+    if (!title) { const i = await getSessionInfo(id).catch(() => null); title = i?.customTitle || i?.summary || i?.firstPrompt; }
+    await push.send({ id, title: String(title || "Claude").slice(0, 120), body });
+  } catch (e) { console.error("Notification failed:", e.message); }
+}
+// Chats running in the Claude desktop app: notify when one goes from working to done.
+function checkTurns() {
+  let side = null;
+  try { side = readSidebar(APP_DIR); } catch {}
+  if (!side) return;
+  const now = new Map(side.sessions.filter((s) => insideRoot(s.cwd)).map((s) => [s.id, s.working]));
+  for (const [id, busy] of now) if (!busy && working?.get(id)) notify(id, "Finished");
+  working = now;
+}
+
+// The side menu: the same sections, projects, order and chats as the Claude desktop app.
+async function apiSidebar() {
+  let side = null;
+  try { side = readSidebar(APP_DIR); } catch (e) { console.error("Sidebar mirror unavailable:", e.message); }
+  if (!side) return { layout: null, sessions: await apiSessions() };
+  const live = (id) => (runs.has(id) ? runs.get(id).status : null);
+  const sessions = side.sessions.filter((s) => insideRoot(s.cwd)).map((s) => ({
+    id: s.id, title: s.title, cwd: s.cwd, lastModified: s.last, branch: s.branch, fromApp: true,
+    live: live(s.id) || (s.working ? "running" : null),
+  }));
+  const own = started.filter((id) => !side.known.has(id));
+  const layout = side.layout;
+  if (own.length) {
+    const mine = (await listSessions({ limit: 300 })).filter((s) => own.includes(s.sessionId) && insideRoot(s.cwd)).map((s) => ({
+      id: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || "(untitled)", cwd: s.cwd || "", lastModified: s.lastModified, branch: s.gitBranch, live: live(s.sessionId),
+    })).sort((a, b) => b.lastModified - a.lastModified);
+    sessions.push(...mine);
+    if (mine.length) layout.push({ id: "wasla", name: "Wasla", projects: [{ key: "wasla", name: "Started in Wasla", rows: mine.map((s) => ({ id: s.id, depth: 0 })) }] });
+  }
+  return { layout, sessions };
 }
 
 async function apiMessages(id) {
@@ -506,7 +578,8 @@ const sameOrigin = (req) => {
 };
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://x");
+  const url = urlOf(req);
+  if (!url) return send(res, 400, "bad request");
   const p = url.pathname;
   const secure = req.headers["x-forwarded-proto"] === "https" || /\.ts\.net$/.test((req.headers.host || "").split(":")[0]);
   const ip = req.headers["x-forwarded-for"]?.split(",")[0].trim() || req.socket.remoteAddress;
@@ -577,6 +650,19 @@ const server = http.createServer(async (req, res) => {
         config.pin = hashPassword(String(pin)); config.pinLength = String(pin).length; saveConfig();
         return send(res, 200, { ok: true });
       }
+      if (p === "/api/push/key") return send(res, 200, { key: push.publicKey });
+      if (p === "/api/push/subscribe" && req.method === "POST") {
+        const ok = push.add(await readBody(req), getCookie(req, "cr_token"));
+        return ok ? send(res, 200, { ok }) : send(res, 400, { error: "Bad subscription" });
+      }
+      if (p === "/api/push/unsubscribe" && req.method === "POST") {
+        push.remove((await readBody(req)).endpoint);
+        return send(res, 200, { ok: true });
+      }
+      if (p === "/api/push/test" && req.method === "POST") {
+        const sent = await push.send({ id: "", title: "Wasla", body: "Notifications are working." }, getCookie(req, "cr_token"));
+        return sent ? send(res, 200, { ok: true }) : send(res, 502, { error: "Could not send it. Turn notifications off and on again." });
+      }
       if (p === "/api/logout" && req.method === "POST") {
         unlocks.delete(unlockKeyOf(req));
         tokens.delete(getCookie(req, "cr_token")); saveTokens();
@@ -587,7 +673,13 @@ const server = http.createServer(async (req, res) => {
         passkeys: (config.passkeys || []).filter((k) => k.rpId === rpIdOf(req)).length,
       });
       if (p === "/api/sessions") return send(res, 200, await apiSessions());
+      if (p === "/api/sidebar") return send(res, 200, await apiSidebar());
       let m;
+      // CR_ROOT also applies to requests that name a session by id.
+      if (ROOT_LIMIT && (m = p.match(/^\/api\/sessions\/([0-9a-f-]{36})\//))) {
+        const info = await getSessionInfo(m[1]).catch(() => null);
+        if (!insideRoot(info?.cwd)) return send(res, 404, { error: "not found" });
+      }
       if ((m = p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/messages$/))) {
         const info = await getSessionInfo(m[1]).catch(() => null);
         return send(res, 200, { version: info ? `${info.lastModified}:${info.fileSize || 0}` : "", messages: await apiMessages(m[1]) });
@@ -635,7 +727,7 @@ const server = http.createServer(async (req, res) => {
 // ---------- WebSocket ----------
 const wss = new WebSocketServer({ noServer: true, maxPayload: 25 * 1024 * 1024 });
 server.on("upgrade", (req, socket, head) => {
-  if (new URL(req.url, "http://x").pathname !== "/ws" || !sameOrigin(req) || !isAuthed(req)) {
+  if (urlOf(req)?.pathname !== "/ws" || !sameOrigin(req) || !isAuthed(req)) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     return socket.destroy();
   }
@@ -650,7 +742,10 @@ wss.on("connection", (ws) => {
   ws.on("message", (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
-    try { onClientMessage(ws, msg); } catch (e) { ws.send(JSON.stringify({ t: "error", message: String(e?.message || e) })); }
+    // One at a time, so messages keep their order while a session is being checked.
+    ws.queue = (ws.queue || Promise.resolve())
+      .then(() => onClientMessage(ws, msg))
+      .catch((e) => ws.send(JSON.stringify({ t: "error", message: String(e?.message || e) })));
   });
 });
 setInterval(() => {
@@ -660,9 +755,10 @@ setInterval(() => {
   }
 }, 30000).unref();
 
-function onClientMessage(ws, msg) {
+async function onClientMessage(ws, msg) {
   const reply = (o) => ws.send(JSON.stringify(o));
   switch (msg.t) {
+    case "viewing": ws.viewing = msg.id || null; break;
     case "watch": {
       const r = runs.get(msg.key);
       reply({ t: "snapshot", key: msg.key, run: r ? r.snapshot() : null });
@@ -674,7 +770,11 @@ function onClientMessage(ws, msg) {
         const cwd = msg.cwd && fs.existsSync(msg.cwd) && insideRoot(msg.cwd) ? msg.cwd : null;
         if (!cwd) return reply({ t: "error", key: msg.key, message: "Folder not found: " + msg.cwd });
         const isExisting = /^[0-9a-f-]{36}$/.test(msg.key) && !msg.isNew;
-        r = new Run({ key: msg.key, sessionId: isExisting ? msg.key : null, cwd, model: msg.model, mode: msg.mode });
+        if (ROOT_LIMIT && isExisting && !insideRoot((await getSessionInfo(msg.key).catch(() => null))?.cwd)) {
+          return reply({ t: "error", key: msg.key, message: "That session is outside the allowed folder." });
+        }
+        r = runs.get(msg.key); // another device may have started it during the check
+        if (!r || r.status === "closed") r = new Run({ key: msg.key, sessionId: isExisting ? msg.key : null, cwd, model: msg.model, mode: msg.mode });
         runs.set(msg.key, r);
       }
       r.send(String(msg.text || ""), Array.isArray(msg.images) ? msg.images.slice(0, 6) : []);

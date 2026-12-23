@@ -70,6 +70,7 @@ function showApp() { $("#login").classList.add("hidden"); $("#app").classList.re
 // ---------------- state ----------------
 const state = {
   sessions: [],
+  layout: null,    // the Claude app's sidebar layout, or null to group by folder
   cur: null,       // {key, sessionId, cwd, title, isNew}
   ws: null,
   status: "idle",
@@ -137,32 +138,64 @@ $("#menuBtn").onclick = () => openDrawer(true);
 $("#scrim").onclick = () => openDrawer(false);
 
 async function loadSessions() {
-  try { state.sessions = await api("/api/sessions"); } catch { return; }
+  try { const r = await api("/api/sidebar"); state.sessions = r.sessions; state.layout = r.layout; } catch { return; }
+  $("#hideScratchRow").classList.toggle("hidden", !!state.layout);
   renderSessions();
 }
 let listTimer;
 function loadSessionsSoon() { clearTimeout(listTimer); listTimer = setTimeout(loadSessions, 400); }
 
+// Projects start minimized; the ones you open stay open on this phone.
+const openProjects = new Set(JSON.parse(localStorage.getItem("cr_open_projects") || "[]"));
+function toggleProject(key) {
+  openProjects.has(key) ? openProjects.delete(key) : openProjects.add(key);
+  localStorage.setItem("cr_open_projects", JSON.stringify([...openProjects]));
+  renderSessions();
+}
+function sessionRow(s, depth) {
+  const b = el("button", "s-item" + (state.cur?.sessionId === s.id ? " active" : ""));
+  b.style.setProperty("--depth", depth);
+  const t = el("span", "t", s.title); t.dir = "auto";
+  b.append(t);
+  if (s.live && s.live !== "idle") b.append(el("span", "live " + s.live));
+  b.onclick = () => { openDrawer(false); openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch, fromApp: s.fromApp }); };
+  return b;
+}
+// Without the Claude app's data: one project per folder, newest first.
+function folderLayout() {
+  const groups = new Map();
+  for (const s of state.sessions) { if (!groups.has(s.cwd)) groups.set(s.cwd, { key: s.cwd, name: base(s.cwd) || "No folder", rows: [] }); groups.get(s.cwd).rows.push({ id: s.id, depth: 0 }); }
+  return [{ id: "sessions", name: "Projects", projects: [...groups.values()] }];
+}
 function renderSessions() {
   const q = $("#search").value.trim().toLowerCase();
-  const list = $("#sessionList");
+  const list = $("#sessionList"), top = list.scrollTop;
   list.innerHTML = "";
-  const items = state.sessions.filter((s) => !q || s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
-  if (!items.length) { list.append(el("p", "muted", q ? "No matches." : "No sessions yet.")); return; }
-  const groups = new Map();
-  for (const s of items) { if (!groups.has(s.cwd)) groups.set(s.cwd, []); groups.get(s.cwd).push(s); }
-  for (const [cwd, ss] of groups) {
-    const h = el("div", "folder-head"); h.append(icon("folder"), el("span", null, base(cwd))); h.title = cwd;
-    list.append(h);
-    for (const s of ss) {
-      const b = el("button", "s-item" + (state.cur?.sessionId === s.id ? " active" : ""));
-      if (s.live && s.live !== "idle") b.append(el("span", "live " + s.live));
-      const t = el("span", "t", s.title); t.dir = "auto";
-      b.append(t, el("span", "ago", timeAgo(s.lastModified)));
-      b.onclick = () => { openDrawer(false); openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch }); };
-      list.append(b);
-    }
+  const byId = new Map(state.sessions.map((s) => [s.id, s]));
+  const pick = (rows, name = "") => rows.map((r) => ({ ...r, s: byId.get(r.id) }))
+    .filter((r) => r.s && (!q || r.s.title.toLowerCase().includes(q) || r.s.cwd.toLowerCase().includes(q) || name.toLowerCase().includes(q)));
+  for (const sec of state.layout || folderLayout()) {
+    const parts = [];
+    if (sec.projects) {
+      for (const p of sec.projects) {
+        const rows = pick(p.rows, p.name);
+        if (!rows.length) continue;
+        const open = !!q || openProjects.has(p.key); // a search opens every match
+        const h = el("button", "folder-head" + (open ? " open" : "")); h.setAttribute("aria-expanded", open);
+        const chev = icon("chevRight"); chev.classList.add("chev");
+        const name = el("span", "t", p.name); name.dir = "auto";
+        h.append(icon("folder"), name);
+        if (!open && rows.some((r) => r.s.live && r.s.live !== "idle")) h.append(el("span", "live " + (rows.some((r) => r.s.live === "waiting") ? "waiting" : "running")));
+        h.append(chev);
+        h.onclick = () => toggleProject(p.key);
+        parts.push(h);
+        if (open) for (const r of rows) parts.push(sessionRow(r.s, r.depth + 1));
+      }
+    } else for (const r of pick(sec.rows)) parts.push(sessionRow(r.s, r.depth));
+    if (parts.length) list.append(el("div", "drawer-label", sec.name), ...parts);
   }
+  if (!list.childElementCount) list.append(el("p", "muted", q ? "No matches." : "No sessions yet."));
+  list.scrollTop = top;
 }
 $("#search").oninput = renderSessions;
 
@@ -236,6 +269,7 @@ async function openSession(s) {
     try { await syncHistory(true); } catch (e) { note("Could not load this session: " + e.message, true); }
   }
   wsSend({ t: "watch", key: s.key });
+  sendViewing();
   scrollDown(true);
   renderSessions();
 }
@@ -523,6 +557,7 @@ function connectWs() {
   ws.onopen = () => {
     wsRetry = 0;
     while (outbox.length) ws.send(JSON.stringify(outbox.shift()));
+    sendViewing();
     if (state.cur) { wsSend({ t: "watch", key: state.cur.key }); syncHistory().catch(() => {}); }
   };
   ws.onclose = () => {
@@ -538,6 +573,7 @@ function wsSend(o) {
 let hiddenAt = 0;
 const LOCK_AFTER_MS = 2 * 60 * 1000;
 document.addEventListener("visibilitychange", () => {
+  sendViewing();
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (unlockKey && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS) { lockApp(); return; }
   if (state.cur) syncHistory().catch(() => {});
@@ -546,6 +582,7 @@ document.addEventListener("visibilitychange", () => {
 const isCur = (m) => { const c = state.cur; return c && (m.key === c.key || (m.sessionId && m.sessionId === c.sessionId)); };
 
 function onWs(msg) {
+  if (msg.t === "sidebar_changed") { loadSessionsSoon(); return; }
   if (msg.t === "session_changed") {
     loadSessionsSoon();
     if (state.cur?.sessionId === msg.sessionId && !BUSY.includes(state.status)) syncHistory().catch(() => {});
@@ -553,7 +590,11 @@ function onWs(msg) {
   }
   if (msg.t === "session_started") {
     loadSessionsSoon();
-    if (state.cur && msg.key === state.cur.key) { state.cur.sessionId = msg.sessionId; state.cur.isNew = false; updateHeader(); }
+    if (state.cur && msg.key === state.cur.key) {
+      // Use the real session id from now on, so a later reply resumes this session even if its process has ended.
+      state.cur.key = state.cur.sessionId = msg.sessionId; state.cur.isNew = false; updateHeader(); sendViewing();
+      localStorage.setItem("cr_last", JSON.stringify({ sessionId: msg.sessionId, cwd: state.cur.cwd, title: state.cur.title }));
+    }
     return;
   }
   if (msg.t === "snapshot") {
@@ -564,7 +605,7 @@ function onWs(msg) {
     for (const p of r.pending) addPermission(p);
     return;
   }
-  if (msg.t === "error") { if (!msg.key || isCur(msg)) note(msg.message, true); return; }
+  if (msg.t === "error") { if (!msg.key || isCur(msg)) { note(msg.message, true); setStatus("idle"); } return; }
   if (msg.t !== "event") return;
   const ev = msg.ev;
   if (ev.type === "status") {
@@ -679,6 +720,7 @@ $("#micBtn").onclick = () => (rec ? stopMic() : startMic());
 // rename by tapping the title
 $("#chatTitle").onclick = async () => {
   const c = state.cur; if (!c?.sessionId) return;
+  if (c.fromApp) { alert("This title comes from the Claude app. Rename it there and it changes here too."); return; }
   const t = prompt("Rename session", c.title); if (!t) return;
   await api(`/api/sessions/${c.sessionId}/rename`, { title: t });
   c.title = t; updateHeader(); loadSessionsSoon();
@@ -691,6 +733,7 @@ $("#settingsBtn").onclick = async () => {
   $("#hideScratch").checked = me.hideScratch;
   $("#settingsMsg").textContent = "";
   renderSecurity(me);
+  renderPush();
   $("#settings").classList.remove("hidden");
 };
 $("#settingsClose").onclick = () => $("#settings").classList.add("hidden");
@@ -703,6 +746,66 @@ $("#savePw").onclick = async () => {
   } catch (e) { $("#settingsMsg").textContent = e.message; }
 };
 $("#logoutBtn").onclick = async () => { await api("/api/logout", {}); location.reload(); };
+
+// ---------------- notifications ----------------
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIos = /iPhone|iPad/.test(navigator.userAgent);
+// serviceWorker.ready never settles if registration failed, so register here, where a failure is reported.
+async function pushReg() { await navigator.serviceWorker.register("/sw.js"); return navigator.serviceWorker.ready; }
+async function currentSub() { return canPush() && Notification.permission === "granted" ? (await pushReg()).pushManager.getSubscription() : null; }
+async function renderPush() {
+  const sub = await currentSub().catch(() => null);
+  $("#pushStatus").textContent = sub ? "On for this phone"
+    : !canPush() ? (isIos ? "Add Wasla to your Home Screen, then open it from there" : "Not supported in this browser")
+    : Notification.permission === "denied" ? "Blocked. Allow Wasla in your phone's notification settings" : "Off";
+  $("#pushOn").classList.toggle("hidden", !!sub || !canPush());
+  $("#pushOff").classList.toggle("hidden", !sub);
+  $("#pushTest").classList.toggle("hidden", !sub);
+}
+$("#pushOn").onclick = async () => {
+  try {
+    // Asked first: iPhone only shows the question directly after a tap.
+    if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications were not allowed.");
+    const reg = await pushReg();
+    const { key } = await api("/api/push/key");
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: new Uint8Array(toBuf(key)) });
+    await api("/api/push/subscribe", sub.toJSON());
+    $("#settingsMsg").textContent = "Notifications are on. Tap Test to try one.";
+  } catch (e) { $("#settingsMsg").textContent = e.message; }
+  renderPush();
+};
+$("#pushOff").onclick = async () => {
+  try {
+    const sub = await currentSub();
+    if (sub) { await api("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); }
+    $("#settingsMsg").textContent = "Notifications are off.";
+  } catch (e) { $("#settingsMsg").textContent = e.message; }
+  renderPush();
+};
+$("#pushTest").onclick = async () => {
+  try { await api("/api/push/test", {}); $("#settingsMsg").textContent = "Test sent."; } catch (e) { $("#settingsMsg").textContent = e.message; }
+};
+// Keep the server's copy current: the phone can renew its subscription by itself.
+async function refreshPush() { const sub = await currentSub(); if (sub) await api("/api/push/subscribe", sub.toJSON()); }
+// Tell the server which chat is on screen, so it doesn't notify about that one.
+function sendViewing() { if (state.ws?.readyState === 1) wsSend({ t: "viewing", id: document.hidden ? null : state.cur?.sessionId || null }); }
+
+// The chat to open after a tap on a notification.
+let pendingOpen = new URLSearchParams(location.search).get("open");
+if (pendingOpen) history.replaceState(null, "", "/");
+function openPending() {
+  const s = pendingOpen && state.sessions.find((x) => x.id === pendingOpen);
+  pendingOpen = null;
+  if (!s) return false;
+  openDrawer(false); $("#settings").classList.add("hidden"); $("#picker").classList.add("hidden");
+  openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch, fromApp: s.fromApp });
+  return true;
+}
+navigator.serviceWorker?.addEventListener("message", async (e) => {
+  if (!e.data?.open) return;
+  pendingOpen = e.data.open;
+  if (unlockKey) { await loadSessions(); if (unlockKey) openPending(); } // if locked, it opens after unlocking
+});
 
 // ---------------- fingerprint (passkeys) & PIN ----------------
 const toBuf = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)).buffer;
@@ -816,10 +919,12 @@ async function boot() {
   wsRetry = 0;
   if (!state.ws) connectWs();
   await loadSessions();
+  refreshPush().catch(() => {});
+  if (openPending()) return;
   // Reopen the last session, like the Claude app does.
   let last = null; try { last = JSON.parse(localStorage.getItem("cr_last")); } catch {}
   const s = last?.sessionId && state.sessions.find((x) => x.id === last.sessionId);
-  if (s) openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch });
+  if (s) openSession({ key: s.id, sessionId: s.id, cwd: s.cwd, title: s.title, branch: s.branch, fromApp: s.fromApp });
   else newSession();
 }
 boot();
