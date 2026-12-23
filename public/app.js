@@ -137,6 +137,62 @@ function openDrawer(open) { $("#drawer").classList.toggle("open", open); $("#scr
 $("#menuBtn").onclick = () => openDrawer(true);
 $("#scrim").onclick = () => openDrawer(false);
 
+// Swipe right anywhere on the chat to open the menu, left to close it. The menu follows the finger.
+{
+  const drawer = $("#drawer"), scrim = $("#scrim");
+  const wide = matchMedia("(min-width: 900px)");
+  let g = null;
+  // Swiping inside something that is itself scrolled sideways (code, tables) scrolls that instead.
+  const scrolledSideways = (n) => {
+    for (; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 1 && n.scrollLeft > 0 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+    }
+    return false;
+  };
+  const start = (e) => {
+    if (g?.on) finish(false);
+    g = null;
+    const t = e.target instanceof Element ? e.target : e.target.parentElement;
+    if (wide.matches || e.touches.length !== 1 || t.closest("select")) return;
+    const open = drawer.classList.contains("open");
+    if (!open && (scrolledSideways(t) || String(getSelection()))) return;
+    const p = e.touches[0];
+    g = { x: p.clientX, y: p.clientY, open, on: false, dx: 0, lastX: p.clientX, lastT: e.timeStamp, v: 0 };
+  };
+  const move = (e) => {
+    if (!g) return;
+    if (e.touches.length !== 1) { if (g.on) finish(false); g = null; return; }
+    const p = e.touches[0], dx = p.clientX - g.x, dy = p.clientY - g.y;
+    if (!g.on) {
+      if (Math.hypot(dx, dy) < 10) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.5 || (g.open ? dx > 0 : dx < 0) || !e.cancelable) { g = null; return; }
+      g.on = true; g.w = drawer.offsetWidth; g.x = p.clientX;
+      drawer.classList.add("dragging"); scrim.classList.add("dragging");
+      if (!g.open) document.activeElement?.blur();
+    }
+    e.preventDefault();
+    g.dx = p.clientX - g.x;
+    const dt = e.timeStamp - g.lastT;
+    if (dt > 0) { g.v = (p.clientX - g.lastX) / dt; g.lastX = p.clientX; g.lastT = e.timeStamp; }
+    const shown = Math.max(0, Math.min(g.w, (g.open ? g.w : 0) + g.dx));
+    drawer.style.transform = `translateX(${shown - g.w}px)`;
+    scrim.style.opacity = shown / g.w;
+  };
+  const finish = (decide) => {
+    drawer.classList.remove("dragging"); scrim.classList.remove("dragging");
+    drawer.style.transform = ""; scrim.style.opacity = "";
+    let open = g.open;
+    if (decide) open = Math.abs(g.v) > 0.3 ? g.v > 0 : (g.open ? g.w : 0) + g.dx > g.w * (g.open ? 0.65 : 0.35);
+    if (open !== g.open) openDrawer(open);
+  };
+  for (const n of [$(".main"), drawer, scrim]) {
+    n.addEventListener("touchstart", start, { passive: true });
+    n.addEventListener("touchmove", move, { passive: false });
+    n.addEventListener("touchend", () => { if (g?.on) finish(true); g = null; });
+    n.addEventListener("touchcancel", () => { if (g?.on) finish(false); g = null; });
+  }
+}
+
 async function loadSessions() {
   try { const r = await api("/api/sidebar"); state.sessions = r.sessions; state.layout = r.layout; } catch { return; }
   $("#hideScratchRow").classList.toggle("hidden", !!state.layout);

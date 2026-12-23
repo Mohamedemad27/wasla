@@ -83,6 +83,8 @@ input:focus { border-color: var(--border-strong); }
 .drawer.open { transform: none; }
 .scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 15; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .scrim.open { opacity: 1; pointer-events: auto; }
+.drawer.dragging, .scrim.dragging { transition: none; }
+.main, .drawer, .scrim { touch-action: pan-y; }
 @media (min-width: 900px) {
   .drawer { position: static; transform: none; width: 288px; flex: none; }
   .scrim, #menuBtn { display: none; }
