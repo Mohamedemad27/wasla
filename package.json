@@ -13,9 +13,16 @@
   "engines": {
     "node": ">=20"
   },
-  "keywords": ["claude-code", "remote", "pwa", "tailscale", "self-hosted"],
+  "keywords": [
+    "claude-code",
+    "remote",
+    "pwa",
+    "tailscale",
+    "self-hosted"
+  ],
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.353",
+    "web-push": "^4.0.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
