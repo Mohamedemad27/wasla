@@ -48,6 +48,7 @@ function readSession(file) {
     appId: j.sessionId, id: j.cliSessionId, title: j.title || "(untitled)", cwd: j.cwd || "", root: j.originCwd || j.cwd || "",
     archived: !!j.isArchived, pinned: !!j.isStarred, created: j.createdAt || 0, last: j.lastActivityAt || j.createdAt || 0,
     parent: j.spawnedFrom?.sessionId || null, sideChat: !!j.spawnedFrom?.btw, working: !!j.turnOpenAt, branch: j.branch,
+    prior: (j.priorCliSessionIds || []).filter((id) => /^[0-9a-f-]{36}$/.test(id)).sort((a, b) => (j.priorCliSessionLeftAt?.[a] || 0) - (j.priorCliSessionLeftAt?.[b] || 0)),
   };
   parsed.set(file, { stamp, data });
   return data;

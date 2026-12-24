@@ -93,28 +93,42 @@ function md(src) {
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*\w])\*([^*\n]+)\*/g, "$1<i>$2</i>")
+    .replace(/~~([^~]+)~~/g, "<s>$1</s>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "<code>$1</code>");
-  let html = "", list = null, para = [], table = [];
+  let html = "", lists = [], para = [], table = [], quote = [], gap = false;
   const flushPara = () => { if (para.length) { html += `<p dir="auto">${para.map(inline).join("<br>")}</p>`; para = []; } };
-  const flushList = () => { if (list) { html += `</${list}>`; list = null; } };
+  const flushList = (to = 0) => { while (lists.length > to) html += `</li></${lists.pop().tag}>`; };
   const flushTable = () => {
     if (!table.length) return;
     const rows = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r));
-    html += "<table>" + rows.map((r, i) => "<tr>" + r.replace(/^\s*\||\|\s*$/g, "").split("|").map((c) => `<${i ? "td" : "th"} dir="auto">${inline(c.trim())}</${i ? "td" : "th"}>`).join("") + "</tr>").join("") + "</table>";
+    const cells = (r) => r.replace(/^\s*\||\|\s*$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+    html += "<table>" + rows.map((r, i) => "<tr>" + cells(r).map((c) => `<${i ? "td" : "th"} dir="auto">${inline(c)}</${i ? "td" : "th"}>`).join("") + "</tr>").join("") + "</table>";
     table = [];
   };
+  const flushQuote = () => { if (quote.length) { const q = quote; quote = []; html += `<blockquote dir="auto">${md(q.join("\n"))}</blockquote>`; } };
   for (const line of src.split("\n")) {
     let m;
-    if (/^\u0000\d+\u0000$/.test(line.trim())) { flushPara(); flushList(); flushTable(); html += line.trim(); continue; }
+    if ((m = line.match(/^\s*>\s?(.*)/))) { flushPara(); flushList(); flushTable(); quote.push(m[1].replace(/\u0000(\d+)\u0000/g, "")); continue; } else flushQuote();
+    if (/^\s*\u0000\d+\u0000$/.test(line)) { flushPara(); if (!/^\s/.test(line)) flushList(); flushTable(); html += line.trim(); continue; }
     if (/^\s*\|.*\|\s*$/.test(line)) { flushPara(); flushList(); table.push(line); continue; } else flushTable();
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); flushList(); html += "<hr>"; continue; }
     if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flushPara(); flushList(); const n = Math.min(m[1].length + 1, 3); html += `<h${n} dir="auto">${inline(m[2])}</h${n}>`; continue; }
-    if ((m = line.match(/^\s*[-*]\s+(.*)/))) { flushPara(); if (list !== "ul") { flushList(); html += '<ul dir="auto">'; list = "ul"; } html += `<li>${inline(m[1])}</li>`; continue; }
-    if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { flushPara(); if (list !== "ol") { flushList(); html += '<ol dir="auto">'; list = "ol"; } html += `<li>${inline(m[1])}</li>`; continue; }
-    if (!line.trim()) { flushPara(); flushList(); continue; }
-    flushList(); para.push(line);
+    if ((m = line.match(/^(\s*)(?:([-*+])|(\d+)[.)])\s+(.*)/))) {
+      flushPara();
+      const at = m[1].length, tag = m[2] ? "ul" : "ol";
+      while (lists.length && lists[lists.length - 1].at > at) flushList(lists.length - 1);
+      const top = lists[lists.length - 1];
+      if (top && at - top.at < 2 && top.tag === tag) html += "</li>";
+      else { if (top && at - top.at < 2) flushList(lists.length - 1); html += `<${tag} dir="auto"${m[3] && m[3] !== "1" ? ` start="${+m[3]}"` : ""}>`; lists.push({ tag, at }); }
+      html += "<li>" + inline(m[4].replace(/^\[([ xX])\]\s/, (_, x) => (x === " " ? "☐ " : "☑ ")));
+      gap = false; continue;
+    }
+    if (!line.trim()) { flushPara(); gap = true; continue; }
+    if (lists.length && (/^\s{2,}/.test(line) || !gap)) { html += "<br>" + inline(line.trim()); continue; }
+    flushList(); para.push(line); gap = false;
   }
-  flushPara(); flushList(); flushTable();
+  flushPara(); flushList(); flushTable(); flushQuote();
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
 }
 
@@ -136,6 +150,62 @@ function scrollDown(force) { if (force || nearBottom()) requestAnimationFrame(()
 function openDrawer(open) { $("#drawer").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); if (open) loadSessions(); }
 $("#menuBtn").onclick = () => openDrawer(true);
 $("#scrim").onclick = () => openDrawer(false);
+
+// Swipe right anywhere on the chat to open the menu, left to close it. The menu follows the finger.
+{
+  const drawer = $("#drawer"), scrim = $("#scrim");
+  const wide = matchMedia("(min-width: 900px)");
+  let g = null;
+  // Swiping inside something that is itself scrolled sideways (code, tables) scrolls that instead.
+  const scrolledSideways = (n) => {
+    for (; n && n !== document.body; n = n.parentElement) {
+      if (n.scrollWidth > n.clientWidth + 1 && n.scrollLeft > 0 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+    }
+    return false;
+  };
+  const start = (e) => {
+    if (g?.on) finish(false);
+    g = null;
+    const t = e.target instanceof Element ? e.target : e.target.parentElement;
+    if (wide.matches || e.touches.length !== 1 || t.closest("select")) return;
+    const open = drawer.classList.contains("open");
+    if (!open && (scrolledSideways(t) || String(getSelection()))) return;
+    const p = e.touches[0];
+    g = { x: p.clientX, y: p.clientY, open, on: false, dx: 0, lastX: p.clientX, lastT: e.timeStamp, v: 0 };
+  };
+  const move = (e) => {
+    if (!g) return;
+    if (e.touches.length !== 1) { if (g.on) finish(false); g = null; return; }
+    const p = e.touches[0], dx = p.clientX - g.x, dy = p.clientY - g.y;
+    if (!g.on) {
+      if (Math.hypot(dx, dy) < 10) return;
+      if (Math.abs(dx) < Math.abs(dy) * 1.5 || (g.open ? dx > 0 : dx < 0) || !e.cancelable) { g = null; return; }
+      g.on = true; g.w = drawer.offsetWidth; g.x = p.clientX;
+      drawer.classList.add("dragging"); scrim.classList.add("dragging");
+      if (!g.open) document.activeElement?.blur();
+    }
+    e.preventDefault();
+    g.dx = p.clientX - g.x;
+    const dt = e.timeStamp - g.lastT;
+    if (dt > 0) { g.v = (p.clientX - g.lastX) / dt; g.lastX = p.clientX; g.lastT = e.timeStamp; }
+    const shown = Math.max(0, Math.min(g.w, (g.open ? g.w : 0) + g.dx));
+    drawer.style.transform = `translateX(${shown - g.w}px)`;
+    scrim.style.opacity = shown / g.w;
+  };
+  const finish = (decide) => {
+    drawer.classList.remove("dragging"); scrim.classList.remove("dragging");
+    drawer.style.transform = ""; scrim.style.opacity = "";
+    let open = g.open;
+    if (decide) open = Math.abs(g.v) > 0.3 ? g.v > 0 : (g.open ? g.w : 0) + g.dx > g.w * (g.open ? 0.65 : 0.35);
+    if (open !== g.open) openDrawer(open);
+  };
+  for (const n of [$(".main"), drawer, scrim]) {
+    n.addEventListener("touchstart", start, { passive: true });
+    n.addEventListener("touchmove", move, { passive: false });
+    n.addEventListener("touchend", () => { if (g?.on) finish(true); g = null; });
+    n.addEventListener("touchcancel", () => { if (g?.on) finish(false); g = null; });
+  }
+}
 
 async function loadSessions() {
   try { const r = await api("/api/sidebar"); state.sessions = r.sessions; state.layout = r.layout; } catch { return; }
@@ -255,11 +325,12 @@ function updateHeader() {
 
 function resetThread() {
   $("#messages").innerHTML = "";
+  $("#tail").innerHTML = "";
   state.rows = new Map(); state.group = null; state.streamEl = null; state.rendered = [];
 }
 
 async function openSession(s) {
-  state.cur = s;
+  state.cur = s; state.question = null; setElsewhere(null);
   state.images = []; renderAttachments();
   resetThread();
   setStatus("idle");
@@ -276,21 +347,29 @@ async function openSession(s) {
 
 // Draw the stored transcript. Appends only what is new when the start matches what is drawn.
 let syncing = null, syncAgain = false;
-async function syncHistory(force) {
+async function syncHistory(force, more = 0) {
   const s = state.cur;
   if (!s?.sessionId) return;
   if (syncing) { syncAgain = true; return syncing; }
+  const from = state.rendered[0];
   syncing = (async () => {
-    const r = await api(`/api/sessions/${s.sessionId}/messages`);
+    const r = await api(`/api/sessions/${s.sessionId}/messages` + (from ? `?from=${encodeURIComponent(from)}&more=${more}` : ""));
     if (state.cur !== s) return;
     const items = r.messages;
     const drawn = state.rendered;
     const stillPrefix = drawn.length <= items.length && drawn.every((u, i) => items[i].uuid === u);
-    const stick = nearBottom();
+    const stick = nearBottom(), below = scroller().scrollHeight - scroller().scrollTop;
     if (force || !stillPrefix) {
       const keepCards = [...$("#messages").querySelectorAll(".card:not(.done)")];
+      const opened = new Set([...$("#messages").querySelectorAll(".tools[data-touched].open")].map((g) => g.dataset.first));
       resetThread();
+      if (r.earlier) {
+        const b = el("button", "earlier", "Show earlier messages");
+        b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; syncHistory(true, 400).catch(() => { b.disabled = false; b.textContent = "Show earlier messages"; }); };
+        $("#messages").append(b);
+      }
       for (const m of items) renderStored(m);
+      for (const g of $("#messages").querySelectorAll(".tools")) if (opened.has(g.dataset.first)) { g.classList.add("open"); g.dataset.touched = "1"; }
       for (const c of keepCards) $("#messages").append(c);
     } else {
       if (state.streamEl && items.length > drawn.length) endStream();
@@ -298,8 +377,11 @@ async function syncHistory(force) {
     }
     state.rendered = items.map((m) => m.uuid);
     s.version = r.version;
+    setElsewhere(r.question?.onPc ? "question" : r.elsewhere);
+    renderTail(r);
     updateHeader();
-    if (force || stick) scrollDown(true);
+    if (more) scroller().scrollTop = scroller().scrollHeight - below;
+    else if (stick || !drawn.length) scrollDown(true);
   })();
   try { await syncing; } finally {
     syncing = null;
@@ -308,21 +390,103 @@ async function syncHistory(force) {
 }
 
 function renderStored(m) {
-  if (m.role === "user") addUser(m.content);
+  if (m.role === "user") addUser(m.content, m.uuid);
   else if (m.role === "assistant") addAssistant(m.content);
   else if (m.role === "tool_results") applyToolResults(m.results);
+  else if (m.role === "summary") note("Earlier messages were summarized for Claude");
+}
+
+// Claude is working on this chat on the PC (in the Claude app or a terminal), not from Wasla.
+function setElsewhere(where) {
+  state.elsewhere = where || null;
+  setStatus(state.status || "idle");
+}
+// Below the last message: the task list, and a question Claude left open.
+function renderTail(r) {
+  const tail = $("#tail"), busy = BUSY.includes(state.status) || !!r.elsewhere;
+  const typed = tail.querySelector(".q-card")?.dataset.id === r.question?.id ? [...tail.querySelectorAll(".opt.sel")].map((b) => b.dataset.v) : [];
+  tail.innerHTML = "";
+  if (r.plan?.length) {
+    const done = r.plan.filter((p) => p.status === "completed").length;
+    const box = el("details", "plan"); box.open = busy || done < r.plan.length;
+    box.append(el("summary", null, `Tasks ${done}/${r.plan.length}`));
+    for (const p of r.plan) {
+      const row = el("div", "plan-row " + (p.status || "pending")); row.dir = "auto";
+      row.append(el("span", "mark", p.status === "completed" ? "✓" : p.status === "in_progress" ? "●" : "○"), el("span", null, p.text));
+      box.append(row);
+    }
+    tail.append(box);
+  }
+  const q = r.question;
+  if (!q || (q.kind === "next" && busy)) return;
+  const card = el("div", "card q-card"); card.dataset.id = q.id;
+  if (q.kind === "next") {
+    if (q.recap) { const d = el("div", "card-reason", q.recap); d.dir = "auto"; card.append(d); }
+    const t = el("div", "q-text strong", q.text); t.dir = "auto"; card.append(t);
+    const acts = el("div", "q-acts");
+    q.options.forEach((o, i) => { const b = el("button", "btn" + (i ? "" : " primary"), o); b.dir = "auto"; b.onclick = () => { if (sendText(o)) tail.innerHTML = ""; }; acts.append(b); });
+    card.append(acts);
+  } else {
+    const title = el("div", "card-title"); title.append(icon("alert"), el("span", null, "Claude has a question")); card.append(title);
+    const picked = q.questions.map(() => new Set());
+    q.questions.forEach((x, i) => {
+      const d = el("div", "q"); const t = el("div", "q-text", x.text); t.dir = "auto"; d.append(t);
+      for (const o of x.options) {
+        const b = el("button", "opt"); b.dir = "auto"; b.disabled = q.onPc; b.dataset.v = i + ":" + o.label; b.append(document.createTextNode(o.label));
+        if (o.description) b.append(el("small", null, o.description));
+        if (typed.includes(b.dataset.v)) { picked[i].add(o.label); b.classList.add("sel"); }
+        b.onclick = () => {
+          if (!x.multi) { picked[i].clear(); d.querySelectorAll(".opt").forEach((y) => y.classList.remove("sel")); }
+          if (picked[i].has(o.label)) picked[i].delete(o.label); else picked[i].add(o.label);
+          b.classList.toggle("sel", picked[i].has(o.label));
+        };
+        d.append(b);
+      }
+      card.append(d);
+    });
+    if (q.onPc) card.append(el("div", "card-reason", "Claude is waiting for this answer on your PC. Answer it there: it can't be sent from the phone."));
+    else {
+      const ok = el("button", "btn primary", "Send answer");
+      ok.onclick = () => {
+        const lines = q.questions.map((x, i) => (picked[i].size ? (q.questions.length > 1 ? x.text + " " : "") + [...picked[i]].join(", ") : "")).filter(Boolean);
+        if (lines.length && sendText(lines.join("\n"))) tail.innerHTML = "";
+      };
+      const acts = el("div", "q-acts"); acts.append(ok); card.append(acts);
+    }
+  }
+  tail.append(card);
+}
+function sendText(t) {
+  if (input.value.trim() || state.images.length) { note("Send or clear what you typed first.", true); return false; }
+  input.value = t; sendMsg(); return true;
 }
 
 function note(text, isErr) { $("#messages").append(el("div", "note" + (isErr ? " error" : ""), text)); state.group = null; scrollDown(); }
 
 function cleanUserText(t) {
-  t = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "");
+  t = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").replace(/<!-- reply\b[^>]*-->\n?/g, "");
   const cmd = t.match(/<command-name>([^<]+)<\/command-name>/);
   if (cmd) return { command: cmd[1] };
-  if (/^<(local-command|command-|task-notification|ide_)/.test(t.trim())) return null;
+  if (/^(<(local-command|command-|task-notification|ide_|side-sessions-event|ci-monitor-event)|\[SYSTEM NOTIFICATION)/.test(t.trim())) return null;
   return { text: t.trim() };
 }
-function addUser(content) {
+function chatImage(uuid, n) {
+  const img = el("img"); img.alt = "Image"; img.loading = "lazy";
+  const id = state.cur.sessionId;
+  const show = async () => {
+    try {
+      const r = await fetch(`/api/sessions/${id}/image/${uuid}/${n}`, { headers: { "x-unlock": unlockKey } });
+      if (!r.ok) throw 0;
+      const url = URL.createObjectURL(await r.blob());
+      img.onload = () => URL.revokeObjectURL(url);
+      img.src = url;
+    } catch { img.replaceWith(el("span", "img-tag", "Image")); }
+  };
+  img.onclick = () => img.classList.toggle("big");
+  new IntersectionObserver((e, o) => { if (e.some((x) => x.isIntersecting)) { o.disconnect(); show(); } }, { rootMargin: "600px" }).observe(img);
+  return img;
+}
+function addUser(content, uuid) {
   const d = el("div", "msg-user"); d.dir = "auto";
   for (const c of content || []) {
     if (c.type === "text") {
@@ -330,8 +494,14 @@ function addUser(content) {
       if (!r) continue;
       if (r.command) { note(r.command); continue; }
       if (r.text === "[Request interrupted by user]" || r.text.startsWith("[Request interrupted")) { note("Interrupted"); continue; }
-      if (r.text) d.append(document.createTextNode(r.text));
-    } else if (c.type === "image") {
+      // Lines you quoted from Claude's message come first, marked with ">".
+      if (r.text) for (const part of r.text.split(/((?:^>.*(?:\n|$))+)/m)) {
+        if (!part.trim()) continue;
+        if (part.startsWith(">")) { const q = el("div", "quote", part.replace(/^> ?/gm, "").trim()); q.dir = "auto"; d.append(q); }
+        else d.append(document.createTextNode(part.trim()));
+      }
+    } else if (c.type === "image" && uuid && state.cur?.sessionId) d.prepend(chatImage(uuid, c.n));
+    else if (c.type === "image") {
       const t = el("div", "img-tag"); t.append(icon("image"), el("span", null, "Image")); d.prepend(t);
     }
   }
@@ -348,7 +518,7 @@ function describe(name, input) {
   input = input || {};
   const n = name.replace(/^mcp__.+?__/, "");
   switch (name) {
-    case "Bash": case "PowerShell": return { ic: "terminal", verb: "Ran", arg: input.command, kind: "command" };
+    case "Bash": case "PowerShell": return { ic: "terminal", verb: input.description || "Ran", arg: input.description ? "" : input.command, kind: "command" };
     case "Read": return { ic: "file", verb: "Read", arg: short(input.file_path), kind: "read" };
     case "Edit": case "MultiEdit": return { ic: "pencil", verb: "Edited", arg: short(input.file_path), kind: "edit" };
     case "Write": return { ic: "pencil", verb: "Wrote", arg: short(input.file_path), kind: "edit" };
@@ -415,7 +585,11 @@ function detailFor(name, input) {
   else if (input && Object.keys(input).length) wrap.append(el("pre", null, JSON.stringify(input, null, 2).slice(0, 8000)));
   return wrap;
 }
+// The app's own housekeeping: shown as the task list and question below the chat, not as steps.
+const HIDDEN = /^(ToolSearch|TodoWrite|MarkChapter|AskUserQuestion)$|^mcp__ccd_turn__/;
 function addToolRow(c) {
+  if (c.name === "MarkChapter" && c.input?.title) { $("#messages").append(el("div", "chapter", c.input.title)); state.group = null; return; }
+  if (HIDDEN.test(c.name)) return;
   const g = ensureGroup();
   const d = describe(c.name, c.input);
   const row = el("div", "row"); row.dataset.kind = d.kind;
@@ -429,6 +603,7 @@ function addToolRow(c) {
   row.append(line, detail);
   g.querySelector(".tools-body").append(row);
   state.rows.set(c.id, row);
+  g.dataset.first ??= c.id;
   refreshGroup(g);
 }
 function addThinking(text) {
@@ -476,8 +651,8 @@ function endStream() { if (state.streamEl) { state.streamEl.remove(); state.stre
 function setStatus(s) {
   state.status = s;
   const busy = BUSY.includes(s);
-  $("#working").classList.toggle("hidden", !busy);
-  $("#workingText").textContent = s === "waiting" ? "Waiting for you" : "Working…";
+  $("#working").classList.toggle("hidden", !busy && !state.elsewhere);
+  $("#workingText").textContent = s === "waiting" ? "Waiting for you" : busy ? "Working…" : state.elsewhere === "question" ? "Waiting for you on your PC" : state.elsewhere === "terminal" ? "Working in a terminal on your PC…" : "Working on your PC…";
   const btn = $("#sendBtn");
   btn.classList.toggle("stop", busy && !$("#input").value.trim());
   btn.innerHTML = ""; btn.append(icon(busy && !$("#input").value.trim() ? "stop" : "arrowUp"));
@@ -605,7 +780,7 @@ function onWs(msg) {
     for (const p of r.pending) addPermission(p);
     return;
   }
-  if (msg.t === "error") { if (!msg.key || isCur(msg)) { note(msg.message, true); setStatus("idle"); } return; }
+  if (msg.t === "error") { if (!msg.key || isCur(msg)) { if (msg.text && !input.value) { input.value = msg.text; autosize(); } note(msg.message, true); setStatus("idle"); } return; }
   if (msg.t !== "event") return;
   const ev = msg.ev;
   if (ev.type === "status") {
@@ -648,6 +823,7 @@ function sendMsg() {
   wsSend({ t: "send", key: c.key, isNew: !!c.isNew, cwd: c.cwd, text, images: state.images.map(({ media_type, data }) => ({ media_type, data })), mode: $("#modeSel").value, model: $("#modelSel").value });
   if (c.isNew && text) { c.title = text.slice(0, 60); }
   input.value = ""; state.images = []; renderAttachments(); autosize();
+  $("#tail").innerHTML = "";
   setStatus("running");
 }
 $("#sendBtn").onclick = sendMsg;
@@ -731,12 +907,15 @@ $("#settingsBtn").onclick = async () => {
   openDrawer(false);
   const me = await api("/api/me");
   $("#hideScratch").checked = me.hideScratch;
+  $("#refreshAppRow").classList.toggle("hidden", me.refreshApp == null);
+  $("#refreshApp").checked = !!me.refreshApp;
   $("#settingsMsg").textContent = "";
   renderSecurity(me);
   renderPush();
   $("#settings").classList.remove("hidden");
 };
 $("#settingsClose").onclick = () => $("#settings").classList.add("hidden");
+$("#refreshApp").onchange = () => api("/api/settings", { refreshApp: $("#refreshApp").checked });
 $("#hideScratch").onchange = async () => { await api("/api/settings", { hideScratch: $("#hideScratch").checked }); loadSessions(); };
 $("#savePw").onclick = async () => {
   try {
