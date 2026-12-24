@@ -16,7 +16,7 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import { findAppDir, readSidebar, watchSidebar } from "./sidebar.mjs";
 import { createPush } from "./push.mjs";
-import { refreshApp, cancelRefresh, canRefresh } from "./refresh.mjs";
+import { refreshApp, cancelRefresh, caughtUp, canRefresh } from "./refresh.mjs";
 import { openQuestion, readImage, readTranscript, transcriptFile } from "./transcript.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -251,7 +251,7 @@ class Run {
       this.setStatus("idle");
       if (!this.stopped) notify(this.sessionId, m.is_error ? "Stopped with an error" : "Finished");
       this.stopped = false;
-      if (config.refreshApp && inApp(this.sessionId)) refreshApp();
+      if (config.refreshApp && inApp(this.sessionId)) refreshApp(this.sessionId);
       return;
     }
     if (m.type === "system" && m.subtype === "status" && m.status === "compacting") {
@@ -303,6 +303,7 @@ class Run {
     this.lastActive = Date.now();
     this.stopped = false;
     this.setStatus("running");
+    if (config.refreshApp && inApp(this.sessionId)) setTimeout(refreshApp, 3000, this.sessionId); // once the message is saved
     this.emit({ type: "user", content: content.map((c) => (c.type === "image" ? { type: "image" } : c)) });
   }
   async interrupt() {
@@ -399,7 +400,7 @@ try {
   fs.watch(path.join(CLAUDE_DIR, "sessions"), (_evt, f) => {
     if (!/^\d+\.json$/.test(String(f))) return;
     let id, now;
-    try { const s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "sessions", String(f)), "utf8")); id = s.sessionId; now = id + ":" + s.status; }
+    try { const s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "sessions", String(f)), "utf8")); id = s.sessionId; now = id + ":" + s.status; if (s.entrypoint === "claude-desktop" && s.status === "busy") caughtUp(id); }
     catch { id = elsewhere.get(f)?.split(":")[0]; now = undefined; }
     if (!id || elsewhere.get(f) === now) return;
     if (now) elsewhere.set(f, now); else elsewhere.delete(f);
@@ -865,7 +866,7 @@ async function onClientMessage(ws, msg) {
         runs.set(msg.key, r);
       }
       r.send(String(msg.text || ""), Array.isArray(msg.images) ? msg.images.slice(0, 6) : []);
-      if (other?.app) r.emit({ type: "note", text: "This chat is also open in the Claude app on your PC. " + (config.refreshApp && canRefresh ? "It refreshes by itself once nobody is using the PC. Until then, press F5 there before you continue." : "Press F5 there to see these messages before you continue.") });
+      if (other?.app) r.emit({ type: "note", text: "This chat is also open in the Claude app on your PC. " + (config.refreshApp && canRefresh ? "It refreshes by itself after a short pause there. To continue there right away, press F5 first." : "Press F5 there to see these messages before you continue.") });
       break;
     }
     case "decide": {

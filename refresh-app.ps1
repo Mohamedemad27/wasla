@@ -1,12 +1,14 @@
 # Reloads the Claude desktop app (F5), so an open chat shows the messages sent from the phone.
-# Waits until nobody has used this PC for a while, brings the app to the front, presses F5 once and
-# puts the previous window back. It presses nothing else: if the app asks about unsaved work, that
+# If the app is already in front, a short pause in mouse and keyboard use is enough. Otherwise this waits
+# until nobody has used the PC for a while, brings the app to the front, presses F5 once and puts the
+# previous window back. It presses nothing else: if the app asks about unsaved work, that
 # question stays for the person at the PC.
 # Prints one word: reloaded (the app's log confirms it), unconfirmed (pressed, but the app did not
 # reload, for example because it asked about unsaved work), already (someone reloaded it meanwhile), closed (the app is not open),
 # locked (still locked when the time ran out), active (still in use then) or failed.
 param(
   [int]$IdleSeconds = 210,   # Windows lets a background program change the front window after 200 seconds
+  [int]$FrontSeconds = 4,    # the pause that is enough while the app is already in front
   [int]$WaitMinutes = 720,
   [int]$Owner = 0,           # stop when this process (Wasla) is gone
   [int]$ProcessId = 0,       # for tests: this process instead of the Claude app
@@ -100,10 +102,10 @@ while ($true) {
   $locked = [bool](Get-Process LogonUI -ErrorAction SilentlyContinue)
   if ($locked) { $why = 'locked'; $wasLocked = $true }
   # Just unlocked with the app in front: refresh at once, before you start on something.
-  elseif ([Win]::Idle() -ge $IdleSeconds -or ($wasLocked -and $front -eq $app)) { break }
+  elseif ([Win]::Idle() -ge $IdleSeconds -or ($front -eq $app -and [Win]::Idle() -ge $FrontSeconds) -or ($wasLocked -and $front -eq $app)) { break }
   else { $why = 'active'; if ($front -ne [IntPtr]::Zero) { $wasLocked = $false } }
   if ((Get-Date) -gt $until) { $why; exit }
-  Start-Sleep 2
+  Start-Sleep 1
 }
 $small = [Win]::IsIconic($app)
 if ($small) { [void][Win]::ShowWindow($app, 9) }
