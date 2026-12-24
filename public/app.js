@@ -661,7 +661,7 @@ function onWs(msg) {
     for (const p of r.pending) addPermission(p);
     return;
   }
-  if (msg.t === "error") { if (!msg.key || isCur(msg)) { note(msg.message, true); setStatus("idle"); } return; }
+  if (msg.t === "error") { if (!msg.key || isCur(msg)) { if (msg.text && !input.value) { input.value = msg.text; autosize(); } note(msg.message, true); setStatus("idle"); } return; }
   if (msg.t !== "event") return;
   const ev = msg.ev;
   if (ev.type === "status") {

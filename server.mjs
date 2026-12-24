@@ -164,6 +164,7 @@ class Run {
     this.start();
   }
   emit(ev) {
+    if (this.replaced) return;
     broadcast({ t: "event", key: this.key, sessionId: this.sessionId, ev });
   }
   setStatus(s) {
@@ -337,6 +338,41 @@ function slimResult(r) {
   else if (Array.isArray(r.content)) text = r.content.map((c) => (c.type === "text" ? c.text : c.type === "image" ? "[image]" : "")).join("\n");
   if (text.length > 4000) text = text.slice(0, 4000) + "\n…";
   return { tool_use_id: r.tool_use_id, is_error: !!r.is_error, text };
+}
+
+// ---------- the same chat open elsewhere ----------
+// The Claude app and terminals run their own Claude process on the same transcript. Two processes
+// do not see each other's turns, so a chat that is used from both sides at once splits in two.
+const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+function openElsewhere(sessionId) {
+  const dir = path.join(CLAUDE_DIR, "sessions");
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)); } catch {}
+  for (const f of files) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      if (s.sessionId !== sessionId || s.entrypoint === "sdk-ts") continue;
+      process.kill(s.pid, 0); // throws if that process is gone
+      return { busy: !!s.status && s.status !== "idle", app: s.entrypoint === "claude-desktop" };
+    } catch {}
+  }
+  return null;
+}
+// Was the newest entry of this chat written by something other than Wasla?
+function changedElsewhere(sessionId, cwd) {
+  try {
+    const name = sessionId + ".jsonl";
+    const own = path.join(PROJECTS, path.resolve(cwd).replace(/[^a-zA-Z0-9]/g, "-"), name);
+    const file = fs.existsSync(own) ? own : fs.readdirSync(PROJECTS).map((d) => path.join(PROJECTS, d, name)).find((p) => fs.existsSync(p));
+    const size = fs.statSync(file).size, len = Math.min(size, 1024 * 1024), buf = Buffer.alloc(len);
+    const fd = fs.openSync(file, "r");
+    try { fs.readSync(fd, buf, 0, len, size - len); } finally { fs.closeSync(fd); }
+    for (const line of buf.toString("utf8").split("\n").reverse()) {
+      let r; try { r = JSON.parse(line); } catch { continue; }
+      if (r.uuid && r.entrypoint) return r.entrypoint !== "sdk-ts";
+    }
+  } catch {}
+  return false;
 }
 
 // ---------- live sync ----------
@@ -766,6 +802,18 @@ async function onClientMessage(ws, msg) {
     }
     case "send": {
       let r = runs.get(msg.key);
+      const sid = r?.sessionId || (!msg.isNew && /^[0-9a-f-]{36}$/.test(msg.key) ? msg.key : null);
+      const other = sid && openElsewhere(sid);
+      if (other?.busy) {
+        return reply({ t: "error", key: msg.key, text: String(msg.text || ""), message: `Not sent: Claude is still working on this chat ${other.app ? "in the Claude app" : "in a terminal"} on your PC. Send it again when that finishes.` });
+      }
+      // The chat moved on without this process: start a fresh one, so it reads the new messages first.
+      if (r && r.status === "idle" && !r.pending.size && changedElsewhere(sid, r.cwd)) {
+        const next = new Run({ key: r.key, sessionId: sid, cwd: r.cwd, model: r.model, mode: r.mode });
+        r.replaced = true; r.close();
+        for (const [k, v] of runs) if (v === r) runs.set(k, next);
+        r = next;
+      }
       if (!r || r.status === "closed") {
         const cwd = msg.cwd && fs.existsSync(msg.cwd) && insideRoot(msg.cwd) ? msg.cwd : null;
         if (!cwd) return reply({ t: "error", key: msg.key, message: "Folder not found: " + msg.cwd });
@@ -778,6 +826,7 @@ async function onClientMessage(ws, msg) {
         runs.set(msg.key, r);
       }
       r.send(String(msg.text || ""), Array.isArray(msg.images) ? msg.images.slice(0, 6) : []);
+      if (other?.app) r.emit({ type: "note", text: "This chat is also open in the Claude app on your PC. Restart the app before you continue it there, or it may miss these messages." });
       break;
     }
     case "decide": {
