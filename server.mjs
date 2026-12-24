@@ -11,12 +11,13 @@ import { WebSocketServer } from "ws";
 import {
   query,
   listSessions,
-  getSessionMessages,
   renameSession,
   getSessionInfo,
 } from "@anthropic-ai/claude-agent-sdk";
 import { findAppDir, readSidebar, watchSidebar } from "./sidebar.mjs";
 import { createPush } from "./push.mjs";
+import { refreshApp, cancelRefresh, canRefresh } from "./refresh.mjs";
+import { openQuestion, readImage, readTranscript, transcriptFile } from "./transcript.mjs";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, "public");
@@ -250,6 +251,7 @@ class Run {
       this.setStatus("idle");
       if (!this.stopped) notify(this.sessionId, m.is_error ? "Stopped with an error" : "Finished");
       this.stopped = false;
+      if (config.refreshApp && inApp(this.sessionId)) refreshApp();
       return;
     }
     if (m.type === "system" && m.subtype === "status" && m.status === "compacting") {
@@ -385,11 +387,25 @@ try {
     if (!fname || !String(fname).endsWith(".jsonl")) return;
     const id = path.basename(String(fname), ".jsonl");
     if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(id) || changeTimers.has(id)) return;
-    changeTimers.set(id, setTimeout(() => { changeTimers.delete(id); broadcast({ t: "session_changed", sessionId: id }); }, 200));
+    changeTimers.set(id, setTimeout(() => { changeTimers.delete(id); broadcast({ t: "session_changed", sessionId: id }); askedElsewhere(id); }, 200));
   });
 } catch (e) {
   console.error("Live sync unavailable:", e.message);
 }
+
+// Tell an open chat when Claude starts or stops working on it on the PC.
+const elsewhere = new Map(); // process file -> last seen "session:status"
+try {
+  fs.watch(path.join(CLAUDE_DIR, "sessions"), (_evt, f) => {
+    if (!/^\d+\.json$/.test(String(f))) return;
+    let id, now;
+    try { const s = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, "sessions", String(f)), "utf8")); id = s.sessionId; now = id + ":" + s.status; }
+    catch { id = elsewhere.get(f)?.split(":")[0]; now = undefined; }
+    if (!id || elsewhere.get(f) === now) return;
+    if (now) elsewhere.set(f, now); else elsewhere.delete(f);
+    broadcast({ t: "session_changed", sessionId: id });
+  });
+} catch (e) { console.error("Status sync unavailable:", e.message); }
 
 setInterval(() => {
   for (const [k, r] of runs) {
@@ -442,6 +458,11 @@ if (APP_DIR) {
   checkTurns();
 }
 
+// Can this chat be on screen in the Claude app?
+function inApp(id) {
+  try { return !!readSidebar(APP_DIR)?.sessions.some((s) => s.id === id); } catch { return false; }
+}
+
 // ---------- phone notifications ----------
 async function notify(id, body) {
   try {
@@ -453,13 +474,30 @@ async function notify(id, body) {
     await push.send({ id, title: String(title || "Claude").slice(0, 120), body });
   } catch (e) { console.error("Notification failed:", e.message); }
 }
+// Claude asked something in the Claude app or a terminal and waits for the answer: tell the phone once.
+const asked = new Set(), askTimers = new Map();
+function askedElsewhere(id) {
+  if (askTimers.has(id) || !push.count()) return;
+  askTimers.set(id, setTimeout(async () => {
+    askTimers.delete(id);
+    try {
+      if (runs.get(id)?.pending.size || !openElsewhere(id)) return;
+      const file = transcriptFile(PROJECTS, id), q = file && openQuestion(file);
+      if (q?.kind !== "ask" || asked.has(q.id)) return;
+      asked.add(q.id);
+      if (ROOT_LIMIT && !insideRoot((await getSessionInfo(id).catch(() => null))?.cwd)) return;
+      notify(id, "Has a question for you");
+    } catch {}
+  }, 1500));
+}
+const doneText = (id) => { try { return openQuestion(transcriptFile(PROJECTS, id))?.kind === "next" ? "Finished, with a question for you" : "Finished"; } catch { return "Finished"; } };
 // Chats running in the Claude desktop app: notify when one goes from working to done.
 function checkTurns() {
   let side = null;
   try { side = readSidebar(APP_DIR); } catch {}
   if (!side) return;
   const now = new Map(side.sessions.filter((s) => insideRoot(s.cwd)).map((s) => [s.id, s.working]));
-  for (const [id, busy] of now) if (!busy && working?.get(id)) notify(id, "Finished");
+  for (const [id, busy] of now) if (!busy && working?.get(id)) notify(id, doneText(id));
   working = now;
 }
 
@@ -485,28 +523,21 @@ async function apiSidebar() {
   return { layout, sessions };
 }
 
-async function apiMessages(id) {
-  // Read the whole transcript and keep the newest part, so long sessions show their latest messages.
-  const msgs = (await getSessionMessages(id)).slice(-600);
-  const out = [];
-  for (const m of msgs) {
-    const msg = m.message || {};
-    if (m.parent_tool_use_id) continue; // subagent internals
-    const uuid = m.uuid;
-    if (m.type === "user") {
-      if (typeof msg.content === "string") out.push({ uuid, role: "user", content: [{ type: "text", text: msg.content }] });
-      else if (Array.isArray(msg.content)) {
-        const results = msg.content.filter((c) => c.type === "tool_result");
-        if (results.length) out.push({ uuid: uuid + ":r", role: "tool_results", results: results.map(slimResult) });
-        const rest = msg.content.filter((c) => c.type === "text" || c.type === "image").map((c) => (c.type === "image" ? { type: "image" } : c));
-        if (rest.length) out.push({ uuid, role: "user", content: rest });
-      }
-    } else if (m.type === "assistant") {
-      const content = Array.isArray(msg.content) ? msg.content.filter((c) => c.type !== "thinking" || c.thinking) : [];
-      if (content.length) out.push({ uuid, role: "assistant", content });
-    }
-  }
-  return out;
+// Files this chat was saved in before (the Claude app starts a new one now and then), oldest first.
+function olderFiles(id) {
+  try { return (readSidebar(APP_DIR)?.sessions.find((x) => x.id === id)?.prior || []).map((p) => transcriptFile(PROJECTS, p)).filter(Boolean); } catch { return []; }
+}
+function apiMessages(id, query) {
+  const file = transcriptFile(PROJECTS, id);
+  if (!file) return { messages: [], earlier: false, plan: null, question: null };
+  const from = query.get("from") || undefined, more = Math.min(Number(query.get("more")) || 0, 2000);
+  const r = readTranscript(file, { from, more, older: olderFiles(id) });
+  const run = runs.get(id), other = openElsewhere(id);
+  const busyHere = !!run && ["running", "starting", "waiting"].includes(run.status);
+  // Questions of chats run from here are already shown as cards that can be answered.
+  if (r.question && ((r.question.kind === "ask" && run?.pending.size) || (r.question.kind === "next" && (busyHere || other?.busy)))) r.question = null;
+  if (r.question) r.question.onPc = r.question.kind === "ask" && !!other;
+  return { ...r, elsewhere: other?.busy ? (other.app ? "app" : "terminal") : null };
 }
 
 async function apiBrowse(dir) {
@@ -705,7 +736,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true }, { "set-cookie": "cr_token=; Path=/; Max-Age=0" });
       }
       if (p === "/api/me") return send(res, 200, {
-        ok: true, hideScratch: config.hideScratch, pin: !!config.pin,
+        ok: true, hideScratch: config.hideScratch, refreshApp: APP_DIR && canRefresh ? !!config.refreshApp : null, pin: !!config.pin,
         passkeys: (config.passkeys || []).filter((k) => k.rpId === rpIdOf(req)).length,
       });
       if (p === "/api/sessions") return send(res, 200, await apiSessions());
@@ -718,7 +749,14 @@ const server = http.createServer(async (req, res) => {
       }
       if ((m = p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/messages$/))) {
         const info = await getSessionInfo(m[1]).catch(() => null);
-        return send(res, 200, { version: info ? `${info.lastModified}:${info.fileSize || 0}` : "", messages: await apiMessages(m[1]) });
+        return send(res, 200, { version: info ? `${info.lastModified}:${info.fileSize || 0}` : "", ...apiMessages(m[1], url.searchParams) });
+      }
+      if ((m = p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/image\/([0-9a-f-]{36})\/(\d+)$/))) {
+        for (const file of [transcriptFile(PROJECTS, m[1]), ...olderFiles(m[1])]) {
+          const img = file && readImage(file, m[2], Number(m[3]));
+          if (img) { res.writeHead(200, { "content-type": img.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff" }); return res.end(img.data); }
+        }
+        return send(res, 404, { error: "not found" });
       }
       if ((m = p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/version$/))) {
         const info = await getSessionInfo(m[1]).catch(() => null);
@@ -733,6 +771,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/settings" && req.method === "POST") {
         const body = await readBody(req);
         if (typeof body.hideScratch === "boolean") config.hideScratch = body.hideScratch;
+        if (typeof body.refreshApp === "boolean") { config.refreshApp = body.refreshApp; if (!body.refreshApp) cancelRefresh(); }
         if (body.newPassword) {
           if (!checkPassword(String(body.currentPassword || ""), config.password)) return send(res, 401, { error: "Current password is wrong" });
           if (String(body.newPassword).length < 8) return send(res, 400, { error: "Use at least 8 characters" });
@@ -826,7 +865,7 @@ async function onClientMessage(ws, msg) {
         runs.set(msg.key, r);
       }
       r.send(String(msg.text || ""), Array.isArray(msg.images) ? msg.images.slice(0, 6) : []);
-      if (other?.app) r.emit({ type: "note", text: "This chat is also open in the Claude app on your PC. Restart the app before you continue it there, or it may miss these messages." });
+      if (other?.app) r.emit({ type: "note", text: "This chat is also open in the Claude app on your PC. " + (config.refreshApp && canRefresh ? "It refreshes by itself once nobody is using the PC. Until then, press F5 there before you continue." : "Press F5 there to see these messages before you continue.") });
       break;
     }
     case "decide": {

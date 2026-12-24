@@ -32,6 +32,7 @@ export function createPush(dataDir, deviceValid) {
       return true;
     },
     remove(endpoint) { store.subs = store.subs.filter((s) => s.sub.endpoint !== endpoint); save(); },
+    count: () => store.subs.length,
     // Returns how many phones accepted it. `device` limits it to one phone.
     async send(msg, device) {
       prune();

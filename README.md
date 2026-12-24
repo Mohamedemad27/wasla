@@ -261,7 +261,9 @@ Fingerprint and PIN must then be set up again.
 ## Known limitations
 
 - **Phone → Claude desktop app.** Messages you send from Wasla are saved to the session, but the Claude desktop
-  app does not reload a session it already has open, so it won't show them until you reopen the session there.
+  app does not reload a session it already has open, so it won't show them until you press F5 there. On Windows,
+  Wasla can do that for you: turn on **Refresh the Claude app on the PC** in Settings. It waits until nobody has
+  used the computer for about 4 minutes, and does not work while Windows is locked.
   The other direction works live. Avoid writing to the same session from both places at once.
 - **Approvals pending in the desktop app** are not visible in Wasla; answer them on the computer.
 - **Sessions are not updated word by word** when they are driven from somewhere else; each message appears when
@@ -272,6 +274,9 @@ Fingerprint and PIN must then be set up again.
 
 ```
 push.mjs              Phone notifications (Web Push)
+refresh.mjs           Reloads the Claude desktop app after phone messages (optional, Windows)
+refresh-app.ps1       Waits until the computer is idle, then presses F5 in the Claude desktop app
+transcript.mjs        Reads a chat's full history, pictures, task list and open question
 sidebar.mjs           Reads the Claude desktop app's sidebar (sections, projects, order, chats), read-only
 server.mjs            HTTP + WebSocket server, Claude Agent SDK runs, auth, live file watching
 public/index.html     App shell
